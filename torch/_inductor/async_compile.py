@@ -1,0 +1,1242 @@
+                          
+
+from __future__ import annotations
+
+
+
+import atexit
+
+import contextlib
+
+import functools
+
+import json
+
+import logging
+
+import multiprocessing
+
+import os
+
+import re
+
+import sys
+
+from concurrent.futures import Future, ThreadPoolExecutor
+
+from concurrent.futures.process import BrokenProcessPool
+
+from functools import partial
+
+from time import time, time_ns
+
+from typing import Any, Callable, Optional, TYPE_CHECKING
+
+
+
+import torch
+
+from torch._dynamo.device_interface import get_registered_device_interfaces
+
+from torch._dynamo.utils import (
+
+    counters,
+
+    dynamo_timed,
+
+    get_metrics_context,
+
+    set_feature_use,
+
+)
+
+from torch._inductor import config
+
+from torch._inductor.codecache import (
+
+    _load_triton_kernel_from_source,
+
+    code_hash,
+
+    CodeCacheFuture,
+
+    CppCodeCache,
+
+    CppPythonBindingsCodeCache,
+
+    CUDACodeCache,
+
+    HalideCodeCache,
+
+    LambdaFuture,
+
+    ROCmCodeCache,
+
+    StaticAutotunerFuture,
+
+    torch_key,
+
+)
+
+from torch._inductor.compile_worker.subproc_pool import (
+
+    AnyPool,
+
+    SubprocException,
+
+    SubprocPool,
+
+)
+
+from torch._inductor.compile_worker.tracked_process_pool import (
+
+    TrackedProcessPoolExecutor,
+
+)
+
+from torch._inductor.compile_worker.utils import _async_compile_initializer
+
+from torch._inductor.runtime.compile_tasks import (
+
+    _set_triton_ptxas_path,
+
+    _worker_compile_triton,
+
+)
+
+from torch._inductor.utils import clear_on_fresh_cache
+
+from torch._inductor.virtualized import V
+
+from torch._utils_internal import log_triton_builds
+
+from torch.hub import _Faketqdm, tqdm
+
+from torch.utils._ordered_set import OrderedSet
+
+from torch.utils._triton import has_triton_package
+
+
+
+
+
+if TYPE_CHECKING:
+
+    from torch._inductor.runtime.hints import HalideMeta
+
+    from torch._inductor.runtime.triton_heuristics import CachingAutotuner
+
+
+
+                                                  
+
+_cumulative_compile_time = 0.0
+
+_t0: Optional[float] = None
+
+
+
+kernel_code_log = torch._logging.getArtifactLogger(__name__, "kernel_code")
+
+
+
+log = logging.getLogger(__name__)
+
+
+
+_triton_kernel_metrics: Optional[dict[str, dict[str, Any]]] = None
+
+
+
+size_hints_regex = re.compile(
+
+    r"size_hints=(\{.*?\})",
+
+)
+
+
+
+
+
+def pre_fork_setup():
+
+    
+
+                                                             
+
+                
+
+    caching_device_properties()
+
+
+
+                                                                      
+
+                                                    
+
+    from torch._inductor.runtime.triton_compat import HAS_TRITON, triton_key
+
+
+
+    if HAS_TRITON:
+
+        triton_key()
+
+
+
+
+
+def caching_device_properties():
+
+    for _, device_interface in get_registered_device_interfaces():
+
+        if device_interface.is_available():
+
+            device_interface.Worker.get_device_properties()
+
+
+
+
+
+def _compile_start() -> None:
+
+    global _t0, _triton_kernel_metrics
+
+    if _t0 is None:
+
+        _t0 = time()
+
+    if _triton_kernel_metrics is None:
+
+        _triton_kernel_metrics = {}
+
+
+
+
+
+def _compile_end() -> None:
+
+    global _cumulative_compile_time, _t0, _triton_kernel_metrics
+
+    if _t0 is not None:
+
+        t1 = time()
+
+        _cumulative_compile_time += t1 - _t0
+
+        _t0 = None
+
+                                                                    
+
+    if _triton_kernel_metrics:
+
+                                
+
+        sorted_info = dict(sorted(_triton_kernel_metrics.items()))
+
+        torch._logging.trace_structured(
+
+            "artifact",
+
+            metadata_fn=lambda: {
+
+                "name": "triton_kernel_info",
+
+                "encoding": "json",
+
+            },
+
+            payload_fn=lambda: json.dumps(sorted_info),
+
+        )
+
+        _triton_kernel_metrics = None
+
+
+
+
+
+def _add_triton_kernel_info(kernel_name: str, info: dict[str, Any]):
+
+    global _triton_kernel_metrics
+
+                                                            
+
+    if _triton_kernel_metrics is not None:
+
+        _triton_kernel_metrics[kernel_name] = info
+
+
+
+
+
+_IS_WINDOWS = sys.platform == "win32"
+
+
+
+log = logging.getLogger(__name__)
+
+
+
+                                                         
+
+_pool_set = OrderedSet[AnyPool]()
+
+
+
+
+
+def shutdown_compile_workers() -> None:
+
+    
+
+    for pool in _pool_set:
+
+        pool.shutdown()
+
+    AsyncCompile._ready_future = None
+
+    after_fork()
+
+
+
+
+
+def after_fork():
+
+    
+
+    _pool_set.clear()
+
+    AsyncCompile.process_pool.cache_clear()
+
+
+
+
+
+try:
+
+    os.register_at_fork(after_in_child=after_fork)
+
+except AttributeError:
+
+    pass                                               
+
+
+
+
+
+def get_compile_threads() -> int:
+
+    
+
+    if config.compile_threads is None:
+
+        config.compile_threads = config.decide_compile_threads()
+
+    return config.compile_threads
+
+
+
+
+
+@clear_on_fresh_cache
+
+class CompiledTritonKernels:
+
+    
+
+
+
+    _cache: dict[str, CodeCacheFuture] = {}
+
+
+
+    @staticmethod
+
+    def key(kernel_src: str):
+
+        
+
+                                                                        
+
+        return code_hash(kernel_src, extra=torch_key())
+
+
+
+    @staticmethod
+
+    def save(kernel_src: str, future: CodeCacheFuture):
+
+        
+
+        key = CompiledTritonKernels.key(kernel_src)
+
+        CompiledTritonKernels._cache[key] = future
+
+
+
+    @staticmethod
+
+    def get(kernel_src: str) -> Optional[CodeCacheFuture]:
+
+        key = CompiledTritonKernels.key(kernel_src)
+
+        return CompiledTritonKernels._cache.get(key, None)
+
+
+
+    @staticmethod
+
+    def cache_clear():
+
+        CompiledTritonKernels._cache = {}
+
+
+
+    @staticmethod
+
+    def remove_future(kernel_src: str) -> None:
+
+        key = CompiledTritonKernels.key(kernel_src)
+
+
+
+                                                 
+
+        if key in CompiledTritonKernels._cache:
+
+            del CompiledTritonKernels._cache[key]
+
+
+
+
+
+@contextlib.contextmanager
+
+def async_compile_pool_manager():
+
+    
+
+    try:
+
+        yield
+
+    finally:
+
+        AsyncCompile.quiesce()
+
+
+
+
+
+class AsyncCompile:
+
+    
+
+
+
+    _ready_future: Optional[Future[Any]] = None
+
+
+
+    def __init__(self) -> None:
+
+        pass
+
+
+
+    @staticmethod
+
+    @functools.lru_cache(1)
+
+    def pool() -> ThreadPoolExecutor:
+
+        assert get_compile_threads() > 1
+
+        return ThreadPoolExecutor(get_compile_threads())
+
+
+
+    @staticmethod
+
+    def _get_ready():
+
+        
+
+        return "ready"
+
+
+
+    @staticmethod
+
+    @functools.lru_cache(1)
+
+    def process_pool() -> AnyPool:
+
+        assert get_compile_threads() > 1
+
+        AsyncCompile._ready_future = None
+
+        log.info(
+
+            "Creating '%s' pool with %d workers",
+
+            config.worker_start_method,
+
+            get_compile_threads(),
+
+        )
+
+
+
+        pool: AnyPool
+
+        if config.worker_start_method == "subprocess":
+
+                                                                                  
+
+            pool = SubprocPool(get_compile_threads())
+
+        else:
+
+            if config.worker_start_method == "spawn":
+
+                                                                          
+
+                os.environ["TORCH_WARM_POOL"] = "0"
+
+            pre_fork_setup()
+
+            ctx = multiprocessing.get_context(config.worker_start_method)
+
+            pool = TrackedProcessPoolExecutor(
+
+                get_compile_threads(),
+
+                mp_context=ctx,
+
+                initializer=partial(_async_compile_initializer, os.getpid()),
+
+            )
+
+                                                                                       
+
+                                                                   
+
+                                                                                     
+
+                                                                                      
+
+            multiprocessing.util.Finalize(None, pool.shutdown, exitpriority=sys.maxsize)
+
+
+
+        _pool_set.add(pool)
+
+        return pool
+
+
+
+    @classmethod
+
+    def warm_pool(cls) -> None:
+
+        if get_compile_threads() <= 1:
+
+            return
+
+        _compile_start()
+
+                                                                                              
+
+                                                                                            
+
+                           
+
+        cls.process_pool()
+
+        _compile_end()
+
+
+
+    @classmethod
+
+    def wait_pool_ready(cls, timeout=120) -> None:
+
+        cls.use_process_pool()
+
+        if cls._ready_future is not None:
+
+            cls._ready_future.result(timeout=timeout)
+
+
+
+    @classmethod
+
+    def submit(cls, task: Callable[..., Any]) -> Any:
+
+        if get_compile_threads() <= 1:
+
+            return task()
+
+        return cls.pool().submit(task)
+
+
+
+    @classmethod
+
+    def use_process_pool(cls):
+
+        if get_compile_threads() <= 1:
+
+            return False
+
+
+
+                                                                                        
+
+                                                                                     
+
+                                    
+
+        if not cls._ready_future:
+
+            cls._ready_future = cls.process_pool().submit(cls._get_ready)
+
+        return cls._ready_future.done()
+
+
+
+    @classmethod
+
+    def quiesce(cls) -> None:
+
+        
+
+                                                                                
+
+        if not cls.process_pool.cache_info().currsize:
+
+            return
+
+        if config.quiesce_async_compile_pool:
+
+            pool = cls.process_pool()
+
+            if isinstance(pool, SubprocPool):
+
+                pool.quiesce()
+
+
+
+    @classmethod
+
+    def wakeup(cls) -> None:
+
+        
+
+        if not cls.use_process_pool():
+
+            return
+
+        pool = cls.process_pool()
+
+        if isinstance(pool, SubprocPool):
+
+            pool.wakeup()
+
+
+
+    def triton(self, kernel_name: str, source_code: str, device_str: str = "cuda"):
+
+        
+
+        load_kernel = functools.partial(
+
+            _load_triton_kernel_from_source, kernel_name, source_code
+
+        )
+
+
+
+        def reload_kernel_in_parent():
+
+                                              
+
+            with dynamo_timed("reload_kernel_in_parent"):
+
+                return load_kernel()
+
+
+
+        counters["inductor"]["async_compile_cache_miss"] += 1
+
+
+
+        kernel_code_log.info("Triton Kernel:\n%s", source_code)
+
+        _compile_start()
+
+
+
+        if os.environ.get("TRITON_INTERPRET", "0") == "1":
+
+            return getattr(
+
+                torch._inductor.codecache.PyCodeCache.load(source_code), kernel_name
+
+            )
+
+
+
+        is_parallel = self.use_process_pool()
+
+        set_feature_use("parallel_compile_post_warmup", is_parallel)
+
+
+
+        compile_id = torch._guards.CompileContext.current_compile_id()
+
+        is_backward = getattr(V.graph, "is_backward", False)
+
+
+
+        if (future := CompiledTritonKernels.get(source_code)) is not None:
+
+            counters["inductor"]["async_compile_cache_hit"] += 1
+
+                                                                      
+
+            if isinstance(future, StaticAutotunerFuture):
+
+                                                            
+
+                CompiledTritonKernels.remove_future(source_code)
+
+                future.reload_kernel_from_src = reload_kernel_in_parent
+
+            if is_parallel:
+
+                return future
+
+            else:
+
+                return future.result()
+
+
+
+                    
+
+        if is_parallel:
+
+                                                                              
+
+                                                                               
+
+            env_vars = ["TORCHINDUCTOR_CACHE_DIR", "TRITON_CACHE_DIR"]
+
+            extra_env = {v: os.environ[v] for v in env_vars if v in os.environ}
+
+            extra_config = {
+
+                "use_static_cuda_launcher": torch._inductor.config.use_static_cuda_launcher
+
+            }
+
+
+
+            if len(torch._inductor.config.autotune_lookup_table) > 0:
+
+                m = size_hints_regex.search(source_code)
+
+                if m:
+
+                    size_hints_str = m.group(1)
+
+                else:
+
+                    size_hints_str = str(None)
+
+
+
+                triton_src = source_code.split("@triton.jit\n")[1]
+
+                from torch._inductor.runtime.triton_heuristics import (
+
+                    generate_lookup_hash_from_source_code,
+
+                )
+
+
+
+                fn_hash = generate_lookup_hash_from_source_code(
+
+                    size_hints_str, triton_src
+
+                )
+
+
+
+                if fn_hash in torch._inductor.config.autotune_lookup_table:
+
+                    extra_config["autotune_lookup_table"] = {                            
+
+                        fn_hash: torch._inductor.config.autotune_lookup_table[fn_hash]
+
+                    }
+
+
+
+            task = self.process_pool().submit(
+
+                _worker_compile_triton,
+
+                load_kernel,
+
+                extra_env,
+
+                extra_config,
+
+            )
+
+
+
+            def get_result() -> CachingAutotuner:
+
+                try:
+
+                    kernel, elapsed_us = task.result()
+
+                except SubprocException as e:
+
+                    raise e.with_name(kernel_name) from e
+
+
+
+                                                                     
+
+                                           
+
+                kernel.set_compile_info(compile_id, is_backward)
+
+                CompiledTritonKernels.remove_future(source_code)
+
+
+
+                kernel.precompile(
+
+                    warm_cache_only=False,
+
+                    reload_kernel=reload_kernel_in_parent,
+
+                    static_triton_bundle_key=CompiledTritonKernels.key(source_code),
+
+                )
+
+                info = kernel.autotune_cache_info or {}
+
+                info["compile_time_us"] = elapsed_us
+
+                _add_triton_kernel_info(kernel_name, info)
+
+                get_metrics_context().add_top_n(
+
+                    "triton_kernel_compile_times_us", kernel_name, elapsed_us
+
+                )
+
+                return kernel
+
+
+
+            future = LambdaFuture(get_result, future=task)
+
+            CompiledTritonKernels.save(source_code, future)
+
+            return future
+
+        else:
+
+            with dynamo_timed(
+
+                "async_compile.precompile",
+
+                log_pt2_compile_event=True,
+
+                dynamo_compile_column_us="triton_compile_time_us",
+
+                log_waitcounter=True,
+
+                waitcounter_name_override="compile_triton",
+
+            ):
+
+                fail = None
+
+                try:
+
+                    start_ns = time_ns()
+
+                    _set_triton_ptxas_path()
+
+                    kernel = load_kernel()
+
+                    kernel.set_compile_info(compile_id, is_backward)
+
+                    kernel.precompile(
+
+                        warm_cache_only=False,
+
+                        static_triton_bundle_key=CompiledTritonKernels.key(source_code),
+
+                    )
+
+                    elapsed_us = (time_ns() - start_ns) // 1000
+
+                    get_metrics_context().add_top_n(
+
+                        "triton_kernel_compile_times_us", kernel_name, elapsed_us
+
+                    )
+
+                    info = kernel.autotune_cache_info or {}
+
+                    info["compile_time_us"] = elapsed_us
+
+                    _add_triton_kernel_info(kernel_name, info)
+
+                    return kernel
+
+                except Exception as e:
+
+                    fail = str(e)
+
+                    raise
+
+                finally:
+
+                    log_triton_builds(fail=fail)
+
+
+
+    def multi_kernel(self, *args, **kwargs) -> Any:
+
+        from torch._inductor.codegen.multi_kernel import MultiKernelCall
+
+
+
+                                                                                           
+
+        return MultiKernelCall(*args, **kwargs)
+
+
+
+    def cpp(self, source_code: str):
+
+        kernel_code_log.info("CPP Kernel:\n%s", source_code)
+
+        if get_compile_threads() <= 1:
+
+            return CppCodeCache.load(source_code).kernel
+
+        else:
+
+            get_result = CppCodeCache.load_async(source_code, submit_fn=self.submit)
+
+            return LambdaFuture(lambda: get_result().kernel)
+
+
+
+    def cpp_pybinding(self, argtypes: list[str], source_code: str):
+
+        kernel_code_log.info("CPP+Bindings Kernel:\n%s", source_code)
+
+        if get_compile_threads() <= 1:
+
+            return CppPythonBindingsCodeCache.load_pybinding(argtypes, source_code)
+
+        else:
+
+            get_result = CppPythonBindingsCodeCache.load_pybinding_async(
+
+                argtypes, source_code, submit_fn=self.submit
+
+            )
+
+            return LambdaFuture(get_result)
+
+
+
+    def cuda(self, source_code, dst_file_ext, aot_compile=False):
+
+        kernel_code_log.info("CUDA Kernel:\n%s", source_code)
+
+
+
+        def task():
+
+            if aot_compile:
+
+                                                                  
+
+                                                          
+
+                output_path, *_ = CUDACodeCache.compile(source_code, "o")
+
+                CUDACodeCache.aot_kernels_o.append(output_path)
+
+            return CUDACodeCache.load(source_code, dst_file_ext)[0]
+
+
+
+        return self.submit(task)
+
+
+
+    def rocm(
+
+        self,
+
+        source_code,
+
+        dst_file_ext,
+
+        aot_compile=False,
+
+    ):
+
+        kernel_code_log.info("ROCm Kernel:\n%s", source_code)
+
+
+
+        def task():
+
+            if aot_compile:
+
+                output_path, *_ = ROCmCodeCache.compile(source_code, dst_file_ext="o")
+
+                ROCmCodeCache.aot_kernels_o.append(output_path)
+
+            if config.rocm.generate_test_runner:
+
+                _ = ROCmCodeCache.compile(source_code, dst_file_ext="exe")
+
+            return ROCmCodeCache.load(source_code, dst_file_ext)[0]
+
+
+
+        return self.submit(task)
+
+
+
+    def halide(self, meta: HalideMeta, source_code: str):
+
+        kernel_code_log.info("Halide Kernel:\n%r\n%s", meta, source_code)
+
+        if get_compile_threads() <= 1:
+
+            return HalideCodeCache.generate_halide(meta, source_code)
+
+        else:
+
+            get_result = HalideCodeCache.generate_halide_async(
+
+                meta, source_code, submit_fn=self.submit
+
+            )
+
+            return LambdaFuture(get_result)
+
+
+
+    def cutedsl(self, kernel_name: str, source_code: str):
+
+        
+
+        from torch._inductor.codegen.cutedsl.cutedsl_kernel import (
+
+            CuteDSLKernelWrapper,
+
+            MAIN_SUFFIX,
+
+        )
+
+
+
+        kernel_code_log.info("CuteDSL Kernel:\n%s", source_code)
+
+
+
+        def task():
+
+            key, path = torch._inductor.codecache.PyCodeCache.write(source_code)
+
+            mod = torch._inductor.codecache.PyCodeCache.load_by_key_path(key, path)
+
+
+
+                                                         
+
+            main_func_name = f"{kernel_name}_{MAIN_SUFFIX}"
+
+            if not hasattr(mod, main_func_name):
+
+                available = [name for name in dir(mod) if callable(getattr(mod, name))]
+
+                raise RuntimeError(
+
+                    f"Could not find CuteDSL main kernel function '{main_func_name}'. Available callables: {available}"
+
+                )
+
+
+
+            return CuteDSLKernelWrapper(getattr(mod, main_func_name), kernel_path=path)
+
+
+
+        if get_compile_threads() <= 1:
+
+            return task()
+
+        else:
+
+            future = self.submit(task)
+
+            return LambdaFuture(lambda: future.result())
+
+
+
+    def wait(self, scope: dict[str, Any]) -> None:
+
+        if get_compile_threads() > 1:
+
+            with dynamo_timed(
+
+                "async_compile.wait",
+
+                log_pt2_compile_event=True,
+
+                dynamo_compile_column_us="triton_compile_time_us",
+
+                log_waitcounter=True,
+
+                waitcounter_name_override="compile_triton",
+
+            ):
+
+                self._wait_futures(scope)
+
+
+
+        _compile_end()
+
+
+
+    def _wait_futures(self, scope: dict[str, Any]) -> None:
+
+        kernels = {
+
+            key: value
+
+            for key, value in scope.items()
+
+            if isinstance(value, (Future, CodeCacheFuture))
+
+        }
+
+        pbar = tqdm(
+
+            total=len(kernels),
+
+            desc="Inductor Compilation",
+
+            disable=config.disable_progress,
+
+            delay=0,
+
+        )
+
+        for key, result in kernels.items():
+
+            if config.verbose_progress and not isinstance(pbar, _Faketqdm):
+
+                pbar.set_postfix_str(key)
+
+            try:
+
+                kernel = result.result()
+
+                scope[key] = kernel
+
+            except BrokenProcessPool as e:
+
+                raise RuntimeError(
+
+                    "A compilation subprocess exited unexpectedly. This "
+
+                    "is likely due to a crash. To facilitate debugging, "
+
+                    "you can re-run with TORCHINDUCTOR_COMPILE_THREADS=1 "
+
+                    "to cause compilation to occur in the main process."
+
+                ) from e
+
+            pbar.update(1)
+
+
+
+
+
+def maybe_warm_pool() -> None:
+
+    if (
+
+        os.environ.get("TORCH_TNT_IN_USE", "0") == "1"
+
+        or os.environ.get("TORCH_WARM_POOL", "1") != "1"
+
+                                                                 
+
+        or not has_triton_package()
+
+                                                                                    
+
+                                                                          
+
+        or config.is_fbcode()
+
+    ):
+
+        return
+
+
+
+    AsyncCompile.warm_pool()
+
+                                                                                       
+
+                                                                                      
+
+                                                                                      
+
+    AsyncCompile.wakeup()
+
+
+
+
+
+                                                                            
+
+                                                                       
+
+                      
+
+                                                                                
+
+                           
+
+atexit.register(shutdown_compile_workers)
+

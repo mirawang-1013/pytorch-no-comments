@@ -1,0 +1,8799 @@
+
+
+
+
+import importlib
+
+import math
+
+import warnings
+
+from typing import Callable, Optional, TYPE_CHECKING, Union
+
+
+
+import torch
+
+from torch import _VF, sym_int as _sym_int, Tensor
+
+from torch._C import _add_docstr, _infer_size
+
+from torch._jit_internal import (
+
+    _overload,
+
+    boolean_dispatch,
+
+    BroadcastingList1,
+
+    BroadcastingList2,
+
+    BroadcastingList3,
+
+)
+
+from torch._torch_docs import reproducibility_notes, sparse_support_notes, tf32_notes
+
+from torch.nn import _reduction as _Reduction, grad              
+
+from torch.nn.modules.utils import _list_with_default, _pair, _single, _triple
+
+from torch.overrides import (
+
+    handle_torch_function,
+
+    has_torch_function,
+
+    has_torch_function_unary,
+
+    has_torch_function_variadic,
+
+)
+
+
+
+
+
+if TYPE_CHECKING:
+
+    from torch.types import _dtype as DType
+
+else:
+
+                                                            
+
+    DType = int
+
+
+
+try:
+
+    import numpy as np
+
+except ModuleNotFoundError:
+
+    np = None
+
+
+
+
+
+conv1d = _add_docstr(
+
+    torch.conv1d,
+
+    r"""
+conv1d(input, weight, bias=None, stride=1, padding=0, dilation=1, groups=1) -> Tensor
+
+Applies a 1D convolution over an input signal composed of several input
+planes.
+
+{tf32_note}
+
+See :class:`~torch.nn.Conv1d` for details and output shape.
+
+Note:
+    {cudnn_reproducibility_note}
+
+Note:
+    This operator supports complex data types i.e. ``complex32, complex64, complex128``.
+""".format(**reproducibility_notes, **tf32_notes)
+
+    + r"""
+
+Args:
+    input: input tensor of shape :math:`(\text{minibatch} , \text{in\_channels} , iW)`
+    weight: filters of shape :math:`(\text{out\_channels} , \frac{\text{in\_channels}}{\text{groups}} , kW)`
+    bias: optional bias of shape :math:`(\text{out\_channels})`. Default: ``None``
+    stride: the stride of the convolving kernel. Can be a single number or
+      a one-element tuple `(sW,)`. Default: 1
+    padding: implicit paddings on both sides of the input. Can be a string {'valid', 'same'},
+      single number or a one-element tuple `(padW,)`. Default: 0
+      ``padding='valid'`` is the same as no padding. ``padding='same'`` pads
+      the input so the output has the same shape as the input. However, this mode
+      doesn't support any stride values other than 1.
+
+      .. warning::
+          For ``padding='same'``, if the ``weight`` is even-length and
+          ``dilation`` is odd in any dimension, a full :func:`pad` operation
+          may be needed internally. Lowering performance.
+    dilation: the spacing between kernel elements. Can be a single number or
+      a one-element tuple `(dW,)`. Default: 1
+    groups: split input into groups, :math:`\text{in\_channels}` should be divisible by
+      the number of groups. Default: 1
+
+Examples::
+
+    >>> inputs = torch.randn(33, 16, 30)
+    >>> filters = torch.randn(20, 16, 5)
+    >>> F.conv1d(inputs, filters)
+""",
+
+)
+
+
+
+conv2d = _add_docstr(
+
+    torch.conv2d,
+
+    r"""
+conv2d(input, weight, bias=None, stride=1, padding=0, dilation=1, groups=1) -> Tensor
+
+Applies a 2D convolution over an input image composed of several input
+planes.
+
+{tf32_note}
+
+See :class:`~torch.nn.Conv2d` for details and output shape.
+
+Note:
+    {cudnn_reproducibility_note}
+
+Note:
+    This operator supports complex data types i.e. ``complex32, complex64, complex128``.
+""".format(**reproducibility_notes, **tf32_notes)
+
+    + r"""
+
+Args:
+    input: input tensor of shape :math:`(\text{minibatch} , \text{in\_channels} , iH , iW)`
+    weight: filters of shape :math:`(\text{out\_channels} , \frac{\text{in\_channels}}{\text{groups}} , kH , kW)`
+    bias: optional bias tensor of shape :math:`(\text{out\_channels})`. Default: ``None``
+    stride: the stride of the convolving kernel. Can be a single number or a
+      tuple `(sH, sW)`. Default: 1
+    padding: implicit paddings on both sides of the input. Can be a string {'valid', 'same'},
+      single number or a tuple `(padH, padW)`. Default: 0
+      ``padding='valid'`` is the same as no padding. ``padding='same'`` pads
+      the input so the output has the same shape as the input. However, this mode
+      doesn't support any stride values other than 1.
+
+      .. warning::
+          For ``padding='same'``, if the ``weight`` is even-length and
+          ``dilation`` is odd in any dimension, a full :func:`pad` operation
+          may be needed internally. Lowering performance.
+
+    dilation: the spacing between kernel elements. Can be a single number or
+      a tuple `(dH, dW)`. Default: 1
+    groups: split input into groups, both :math:`\text{in\_channels}` and :math:`\text{out\_channels}`
+      should be divisible by the number of groups. Default: 1
+
+Examples::
+
+    >>> # With square kernels and equal stride
+    >>> filters = torch.randn(8, 4, 3, 3)
+    >>> inputs = torch.randn(1, 4, 5, 5)
+    >>> F.conv2d(inputs, filters, padding=1)
+""",
+
+)              
+
+
+
+conv3d = _add_docstr(
+
+    torch.conv3d,
+
+    r"""
+conv3d(input, weight, bias=None, stride=1, padding=0, dilation=1, groups=1) -> Tensor
+
+Applies a 3D convolution over an input image composed of several input
+planes.
+
+{tf32_note}
+
+See :class:`~torch.nn.Conv3d` for details and output shape.
+
+Note:
+    {cudnn_reproducibility_note}
+
+Note:
+    This operator supports complex data types i.e. ``complex32, complex64, complex128``.
+""".format(**reproducibility_notes, **tf32_notes)
+
+    + r"""
+
+Args:
+    input: input tensor of shape :math:`(\text{minibatch} , \text{in\_channels} , iT , iH , iW)`
+    weight: filters of shape :math:`(\text{out\_channels} , \frac{\text{in\_channels}}{\text{groups}} , kT , kH , kW)`
+    bias: optional bias tensor of shape :math:`(\text{out\_channels})`. Default: None
+    stride: the stride of the convolving kernel. Can be a single number or a
+      tuple `(sT, sH, sW)`. Default: 1
+    padding: implicit paddings on both sides of the input. Can be a string {'valid', 'same'},
+      single number or a tuple `(padT, padH, padW)`. Default: 0
+      ``padding='valid'`` is the same as no padding. ``padding='same'`` pads
+      the input so the output has the same shape as the input. However, this mode
+      doesn't support any stride values other than 1.
+
+      .. warning::
+          For ``padding='same'``, if the ``weight`` is even-length and
+          ``dilation`` is odd in any dimension, a full :func:`pad` operation
+          may be needed internally. Lowering performance.
+
+    dilation: the spacing between kernel elements. Can be a single number or
+      a tuple `(dT, dH, dW)`. Default: 1
+    groups: split input into groups, :math:`\text{in\_channels}` should be divisible by
+      the number of groups. Default: 1
+
+Examples::
+
+    >>> filters = torch.randn(33, 16, 3, 3, 3)
+    >>> inputs = torch.randn(20, 16, 50, 10, 20)
+    >>> F.conv3d(inputs, filters)
+""",
+
+)              
+
+
+
+conv_transpose1d = _add_docstr(
+
+    torch.conv_transpose1d,
+
+    r"""
+conv_transpose1d(input, weight, bias=None, stride=1, padding=0, output_padding=0, groups=1, dilation=1) -> Tensor
+
+Applies a 1D transposed convolution operator over an input signal
+composed of several input planes, sometimes also called "deconvolution".
+
+{tf32_note}
+
+See :class:`~torch.nn.ConvTranspose1d` for details and output shape.
+
+Note:
+    {cudnn_reproducibility_note}
+""".format(**reproducibility_notes, **tf32_notes)
+
+    + r"""
+
+Args:
+    input: input tensor of shape :math:`(\text{minibatch} , \text{in\_channels} , iW)`
+    weight: filters of shape :math:`(\text{in\_channels} , \frac{\text{out\_channels}}{\text{groups}} , kW)`
+    bias: optional bias of shape :math:`(\text{out\_channels})`. Default: None
+    stride: the stride of the convolving kernel. Can be a single number or a
+      tuple ``(sW,)``. Default: 1
+    padding: ``dilation * (kernel_size - 1) - padding`` zero-padding will be added to both
+      sides of each dimension in the input. Can be a single number or a tuple
+      ``(padW,)``. Default: 0
+    output_padding: additional size added to one side of each dimension in the
+      output shape. Can be a single number or a tuple ``(out_padW)``. Default: 0
+    groups: split input into groups, :math:`\text{in\_channels}` should be divisible by the
+      number of groups. Default: 1
+    dilation: the spacing between kernel elements. Can be a single number or
+      a tuple ``(dW,)``. Default: 1
+
+Examples::
+
+    >>> inputs = torch.randn(20, 16, 50)
+    >>> weights = torch.randn(16, 33, 5)
+    >>> F.conv_transpose1d(inputs, weights)
+""",
+
+)
+
+
+
+conv_transpose2d = _add_docstr(
+
+    torch.conv_transpose2d,
+
+    r"""
+conv_transpose2d(input, weight, bias=None, stride=1, padding=0, output_padding=0, groups=1, dilation=1) -> Tensor
+
+Applies a 2D transposed convolution operator over an input image
+composed of several input planes, sometimes also called "deconvolution".
+
+{tf32_note}
+
+See :class:`~torch.nn.ConvTranspose2d` for details and output shape.
+
+Note:
+    {cudnn_reproducibility_note}
+""".format(**reproducibility_notes, **tf32_notes)
+
+    + r"""
+
+Args:
+    input: input tensor of shape :math:`(\text{minibatch} , \text{in\_channels} , iH , iW)`
+    weight: filters of shape :math:`(\text{in\_channels} , \frac{\text{out\_channels}}{\text{groups}} , kH , kW)`
+    bias: optional bias of shape :math:`(\text{out\_channels})`. Default: None
+    stride: the stride of the convolving kernel. Can be a single number or a
+      tuple ``(sH, sW)``. Default: 1
+    padding: ``dilation * (kernel_size - 1) - padding`` zero-padding will be added to both
+      sides of each dimension in the input. Can be a single number or a tuple
+      ``(padH, padW)``. Default: 0
+    output_padding: additional size added to one side of each dimension in the
+      output shape. Can be a single number or a tuple ``(out_padH, out_padW)``.
+      Default: 0
+    groups: split input into groups, :math:`\text{in\_channels}` should be divisible by the
+      number of groups. Default: 1
+    dilation: the spacing between kernel elements. Can be a single number or
+      a tuple ``(dH, dW)``. Default: 1
+
+Examples::
+
+    >>> # With square kernels and equal stride
+    >>> inputs = torch.randn(1, 4, 5, 5)
+    >>> weights = torch.randn(4, 8, 3, 3)
+    >>> F.conv_transpose2d(inputs, weights, padding=1)
+""",
+
+)              
+
+
+
+conv_transpose3d = _add_docstr(
+
+    torch.conv_transpose3d,
+
+    r"""
+conv_transpose3d(input, weight, bias=None, stride=1, padding=0, output_padding=0, groups=1, dilation=1) -> Tensor
+
+Applies a 3D transposed convolution operator over an input image
+composed of several input planes, sometimes also called "deconvolution"
+
+{tf32_note}
+
+See :class:`~torch.nn.ConvTranspose3d` for details and output shape.
+
+Note:
+    {cudnn_reproducibility_note}
+""".format(**reproducibility_notes, **tf32_notes)
+
+    + r"""
+
+Args:
+    input: input tensor of shape :math:`(\text{minibatch} , \text{in\_channels} , iT , iH , iW)`
+    weight: filters of shape :math:`(\text{in\_channels} , \frac{\text{out\_channels}}{\text{groups}} , kT , kH , kW)`
+    bias: optional bias of shape :math:`(\text{out\_channels})`. Default: None
+    stride: the stride of the convolving kernel. Can be a single number or a
+      tuple ``(sT, sH, sW)``. Default: 1
+    padding: ``dilation * (kernel_size - 1) - padding`` zero-padding will be added to both
+      sides of each dimension in the input. Can be a single number or a tuple
+      ``(padT, padH, padW)``. Default: 0
+    output_padding: additional size added to one side of each dimension in the
+      output shape. Can be a single number or a tuple
+      ``(out_padT, out_padH, out_padW)``. Default: 0
+    groups: split input into groups, :math:`\text{in\_channels}` should be divisible by the
+      number of groups. Default: 1
+    dilation: the spacing between kernel elements. Can be a single number or
+      a tuple `(dT, dH, dW)`. Default: 1
+
+Examples::
+
+    >>> inputs = torch.randn(20, 16, 50, 10, 20)
+    >>> weights = torch.randn(16, 33, 3, 3, 3)
+    >>> F.conv_transpose3d(inputs, weights)
+""",
+
+)              
+
+
+
+conv_tbc = _add_docstr(
+
+    torch.conv_tbc,
+
+    r"""
+Applies a 1-dimensional sequence convolution over an input sequence.
+Input and output dimensions are (Time, Batch, Channels) - hence TBC.
+
+Args:
+    input: input tensor of shape :math:`(\text{sequence length} \times batch \times \text{in\_channels})`
+    weight: filter of shape (:math:`\text{kernel width} \times \text{in\_channels} \times \text{out\_channels}`)
+    bias: bias of shape (:math:`\text{out\_channels}`)
+    pad: number of timesteps to pad. Default: 0
+""",
+
+)
+
+
+
+
+
+         
+
+avg_pool1d = _add_docstr(
+
+    torch.avg_pool1d,
+
+    r"""
+avg_pool1d(input, kernel_size, stride=None, padding=0, ceil_mode=False, count_include_pad=True) -> Tensor
+
+Applies a 1D average pooling over an input signal composed of several
+input planes.
+
+See :class:`~torch.nn.AvgPool1d` for details and output shape.
+
+Args:
+    input: input tensor of shape :math:`(\text{minibatch} , \text{in\_channels} , iW)`
+    kernel_size: the size of the window. Can be a single number or a
+      tuple `(kW,)`
+    stride: the stride of the window. Can be a single number or a tuple
+      `(sW,)`. Default: :attr:`kernel_size`
+    padding: implicit zero paddings on both sides of the input. Can be a single
+      number or a tuple `(padW,)`. Should be at most half of effective kernel
+      size, that is :math:`((kernelSize - 1) * dilation + 1) / 2`. Default: 0
+    ceil_mode: when True, will use `ceil` instead of `floor` to compute the
+        output shape. Default: ``False``
+    count_include_pad: when True, will include the zero-padding in the
+        averaging calculation. Default: ``True``
+
+Examples::
+
+    >>> # pool of square window of size=3, stride=2
+    >>> input = torch.tensor([[[1, 2, 3, 4, 5, 6, 7]]], dtype=torch.float32)
+    >>> F.avg_pool1d(input, kernel_size=3, stride=2)
+    tensor([[[ 2.,  4.,  6.]]])
+
+""",
+
+)
+
+
+
+
+
+avg_pool2d = _add_docstr(
+
+    torch._C._nn.avg_pool2d,
+
+    r"""
+avg_pool2d(input, kernel_size, stride=None, padding=0, ceil_mode=False, count_include_pad=True, divisor_override=None) -> Tensor
+
+Applies 2D average-pooling operation in :math:`kH \times kW` regions by step size
+:math:`sH \times sW` steps. The number of output features is equal to the number of
+input planes.
+
+See :class:`~torch.nn.AvgPool2d` for details and output shape.
+
+Args:
+    input: input tensor :math:`(\text{minibatch} , \text{in\_channels} , iH , iW)`
+    kernel_size: size of the pooling region. Can be a single number, a single-element tuple or a
+      tuple `(kH, kW)`
+    stride: stride of the pooling operation. Can be a single number, a single-element tuple or a
+      tuple `(sH, sW)`. Default: :attr:`kernel_size`
+    padding: implicit zero paddings on both sides of the input. Can be a
+      single number, a single-element tuple or a tuple `(padH, padW)`.
+      Should be at most half of effective kernel size, that
+      is :math:`((kernelSize - 1) * dilation + 1) / 2`. Default: 0
+    ceil_mode: when True, will use `ceil` instead of `floor` in the formula
+        to compute the output shape. Default: ``False``
+    count_include_pad: when True, will include the zero-padding in the
+        averaging calculation. Default: ``True``
+    divisor_override: if specified, it will be used as divisor, otherwise
+         size of the pooling region will be used. Default: None
+""",
+
+)
+
+
+
+avg_pool3d = _add_docstr(
+
+    torch._C._nn.avg_pool3d,
+
+    r"""
+avg_pool3d(input, kernel_size, stride=None, padding=0, ceil_mode=False, count_include_pad=True, divisor_override=None) -> Tensor
+
+Applies 3D average-pooling operation in :math:`kT \times kH \times kW` regions by step
+size :math:`sT \times sH \times sW` steps. The number of output features is equal to
+:math:`\lfloor\frac{\text{input planes}}{sT}\rfloor`.
+
+See :class:`~torch.nn.AvgPool3d` for details and output shape.
+
+Args:
+    input: input tensor :math:`(\text{minibatch} , \text{in\_channels} , iT \times iH , iW)`
+    kernel_size: size of the pooling region. Can be a single number or a
+      tuple `(kT, kH, kW)`
+    stride: stride of the pooling operation. Can be a single number or a
+      tuple `(sT, sH, sW)`. Default: :attr:`kernel_size`
+    padding: implicit zero paddings on both sides of the input. Can be a
+      single number or a tuple `(padT, padH, padW)`. Should be at most half
+      of effective kernel size, that is :math:`((kernelSize - 1) * dilation + 1) / 2`.
+      Default: 0
+    ceil_mode: when True, will use `ceil` instead of `floor` in the formula
+        to compute the output shape
+    count_include_pad: when True, will include the zero-padding in the
+        averaging calculation
+    divisor_override: if specified, it will be used as divisor, otherwise
+        size of the pooling region will be used. Default: None
+""",
+
+)
+
+
+
+
+
+def fractional_max_pool2d_with_indices(
+
+    input: Tensor,
+
+    kernel_size: BroadcastingList2[int],
+
+    output_size: Optional[BroadcastingList2[int]] = None,
+
+    output_ratio: Optional[BroadcastingList2[float]] = None,
+
+    return_indices: bool = False,
+
+    _random_samples: Optional[Tensor] = None,
+
+) -> tuple[Tensor, Tensor]:              
+
+    
+
+    if has_torch_function_variadic(input, _random_samples):
+
+        return handle_torch_function(
+
+            fractional_max_pool2d_with_indices,
+
+            (input, _random_samples),
+
+            input,
+
+            kernel_size,
+
+            output_size=output_size,
+
+            output_ratio=output_ratio,
+
+            return_indices=return_indices,
+
+            _random_samples=_random_samples,
+
+        )
+
+    if output_size is None and output_ratio is None:
+
+        raise ValueError(
+
+            "fractional_max_pool2d requires specifying either an output_size or an output_ratio"
+
+        )
+
+    if output_size is None:
+
+        assert output_ratio is not None
+
+        if len(output_ratio) > 2:
+
+            raise ValueError(
+
+                "fractional_max_pool2d requires output_ratio to either be a single Int or tuple of Ints."
+
+            )
+
+        _output_ratio = _pair(output_ratio)
+
+        output_size = [
+
+            int(input.size(-2) * _output_ratio[0]),
+
+            int(input.size(-1) * _output_ratio[1]),
+
+        ]
+
+
+
+    if _random_samples is None:
+
+        n_batch = 1 if input.dim() == 3 else input.size(0)
+
+        _random_samples = torch.rand(
+
+            n_batch, input.size(-3), 2, dtype=input.dtype, device=input.device
+
+        )
+
+    return torch._C._nn.fractional_max_pool2d(
+
+        input, kernel_size, output_size, _random_samples
+
+    )
+
+
+
+
+
+def _fractional_max_pool2d(
+
+    input: Tensor,
+
+    kernel_size: BroadcastingList2[int],
+
+    output_size: Optional[BroadcastingList2[int]] = None,
+
+    output_ratio: Optional[BroadcastingList2[float]] = None,
+
+    return_indices: bool = False,
+
+    _random_samples: Optional[Tensor] = None,
+
+) -> Tensor:
+
+    if has_torch_function_variadic(input, _random_samples):
+
+        return handle_torch_function(
+
+            fractional_max_pool2d,
+
+            (input, _random_samples),
+
+            input,
+
+            kernel_size,
+
+            output_size=output_size,
+
+            output_ratio=output_ratio,
+
+            return_indices=return_indices,
+
+            _random_samples=_random_samples,
+
+        )
+
+    return fractional_max_pool2d_with_indices(
+
+        input, kernel_size, output_size, output_ratio, return_indices, _random_samples
+
+    )[0]
+
+
+
+
+
+fractional_max_pool2d = boolean_dispatch(
+
+    arg_name="return_indices",
+
+    arg_index=4,
+
+    default=False,
+
+    if_true=fractional_max_pool2d_with_indices,
+
+    if_false=_fractional_max_pool2d,
+
+    module_name=__name__,
+
+    func_name="fractional_max_pool2d",
+
+)
+
+
+
+
+
+def fractional_max_pool3d_with_indices(
+
+    input: Tensor,
+
+    kernel_size: BroadcastingList3[int],
+
+    output_size: Optional[BroadcastingList3[int]] = None,
+
+    output_ratio: Optional[BroadcastingList3[float]] = None,
+
+    return_indices: bool = False,
+
+    _random_samples: Optional[Tensor] = None,
+
+) -> tuple[Tensor, Tensor]:              
+
+    
+
+    if has_torch_function_variadic(input, _random_samples):
+
+        return handle_torch_function(
+
+            fractional_max_pool3d_with_indices,
+
+            (input, _random_samples),
+
+            input,
+
+            kernel_size,
+
+            output_size=output_size,
+
+            output_ratio=output_ratio,
+
+            return_indices=return_indices,
+
+            _random_samples=_random_samples,
+
+        )
+
+    if output_size is None and output_ratio is None:
+
+        raise ValueError(
+
+            "fractional_max_pool3d requires specifying either an output_size or an output_ratio"
+
+        )
+
+    if output_size is None:
+
+        assert output_ratio is not None
+
+        _output_ratio = _triple(output_ratio)
+
+        output_size = [
+
+            int(input.size(-3) * _output_ratio[0]),
+
+            int(input.size(-2) * _output_ratio[1]),
+
+            int(input.size(-1) * _output_ratio[2]),
+
+        ]
+
+
+
+    if _random_samples is None:
+
+        n_batch = 1 if input.dim() == 4 else input.size(0)
+
+        _random_samples = torch.rand(
+
+            n_batch, input.size(-4), 3, dtype=input.dtype, device=input.device
+
+        )
+
+    return torch._C._nn.fractional_max_pool3d(
+
+        input, kernel_size, output_size, _random_samples
+
+    )
+
+
+
+
+
+def _fractional_max_pool3d(
+
+    input: Tensor,
+
+    kernel_size: BroadcastingList3[int],
+
+    output_size: Optional[BroadcastingList3[int]] = None,
+
+    output_ratio: Optional[BroadcastingList3[float]] = None,
+
+    return_indices: bool = False,
+
+    _random_samples: Optional[Tensor] = None,
+
+) -> Tensor:
+
+    if has_torch_function_variadic(input, _random_samples):
+
+        return handle_torch_function(
+
+            fractional_max_pool3d,
+
+            (input, _random_samples),
+
+            input,
+
+            kernel_size,
+
+            output_size=output_size,
+
+            output_ratio=output_ratio,
+
+            return_indices=return_indices,
+
+            _random_samples=_random_samples,
+
+        )
+
+    return fractional_max_pool3d_with_indices(
+
+        input, kernel_size, output_size, output_ratio, return_indices, _random_samples
+
+    )[0]
+
+
+
+
+
+fractional_max_pool3d = boolean_dispatch(
+
+    arg_name="return_indices",
+
+    arg_index=4,
+
+    default=False,
+
+    if_true=fractional_max_pool3d_with_indices,
+
+    if_false=_fractional_max_pool3d,
+
+    module_name=__name__,
+
+    func_name="fractional_max_pool3d",
+
+)
+
+
+
+
+
+def max_pool1d_with_indices(
+
+    input: Tensor,
+
+    kernel_size: BroadcastingList1[int],
+
+    stride: Optional[BroadcastingList1[int]] = None,
+
+    padding: BroadcastingList1[int] = 0,
+
+    dilation: BroadcastingList1[int] = 1,
+
+    ceil_mode: bool = False,
+
+    return_indices: bool = False,
+
+) -> tuple[Tensor, Tensor]:              
+
+    
+
+    if has_torch_function_unary(input):
+
+        return handle_torch_function(
+
+            max_pool1d_with_indices,
+
+            (input,),
+
+            input,
+
+            kernel_size,
+
+            stride=stride,
+
+            padding=padding,
+
+            dilation=dilation,
+
+            ceil_mode=ceil_mode,
+
+            return_indices=return_indices,
+
+        )
+
+    if stride is None:
+
+        stride = torch.jit.annotate(list[int], [])
+
+    return torch.max_pool1d_with_indices(
+
+        input, kernel_size, stride, padding, dilation, ceil_mode
+
+    )
+
+
+
+
+
+def _max_pool1d(
+
+    input: Tensor,
+
+    kernel_size: BroadcastingList1[int],
+
+    stride: Optional[BroadcastingList1[int]] = None,
+
+    padding: BroadcastingList1[int] = 0,
+
+    dilation: BroadcastingList1[int] = 1,
+
+    ceil_mode: bool = False,
+
+    return_indices: bool = False,
+
+) -> Tensor:
+
+    if has_torch_function_unary(input):
+
+        return handle_torch_function(
+
+            max_pool1d,
+
+            (input,),
+
+            input,
+
+            kernel_size,
+
+            stride=stride,
+
+            padding=padding,
+
+            dilation=dilation,
+
+            ceil_mode=ceil_mode,
+
+            return_indices=return_indices,
+
+        )
+
+    if stride is None:
+
+        stride = torch.jit.annotate(list[int], [])
+
+    return torch.max_pool1d(input, kernel_size, stride, padding, dilation, ceil_mode)
+
+
+
+
+
+max_pool1d = boolean_dispatch(
+
+    arg_name="return_indices",
+
+    arg_index=6,
+
+    default=False,
+
+    if_true=max_pool1d_with_indices,
+
+    if_false=_max_pool1d,
+
+    module_name=__name__,
+
+    func_name="max_pool1d",
+
+)
+
+
+
+
+
+def max_pool2d_with_indices(
+
+    input: Tensor,
+
+    kernel_size: BroadcastingList2[int],
+
+    stride: Optional[BroadcastingList2[int]] = None,
+
+    padding: BroadcastingList2[int] = 0,
+
+    dilation: BroadcastingList2[int] = 1,
+
+    ceil_mode: bool = False,
+
+    return_indices: bool = False,
+
+) -> tuple[Tensor, Tensor]:              
+
+    
+
+    if has_torch_function_unary(input):
+
+        return handle_torch_function(
+
+            max_pool2d_with_indices,
+
+            (input,),
+
+            input,
+
+            kernel_size,
+
+            stride=stride,
+
+            padding=padding,
+
+            dilation=dilation,
+
+            ceil_mode=ceil_mode,
+
+            return_indices=return_indices,
+
+        )
+
+    if stride is None:
+
+        stride = torch.jit.annotate(list[int], [])
+
+    return torch._C._nn.max_pool2d_with_indices(
+
+        input, kernel_size, stride, padding, dilation, ceil_mode
+
+    )
+
+
+
+
+
+def _max_pool2d(
+
+    input: Tensor,
+
+    kernel_size: BroadcastingList2[int],
+
+    stride: Optional[BroadcastingList2[int]] = None,
+
+    padding: BroadcastingList2[int] = 0,
+
+    dilation: BroadcastingList2[int] = 1,
+
+    ceil_mode: bool = False,
+
+    return_indices: bool = False,
+
+) -> Tensor:
+
+    if has_torch_function_unary(input):
+
+        return handle_torch_function(
+
+            max_pool2d,
+
+            (input,),
+
+            input,
+
+            kernel_size,
+
+            stride=stride,
+
+            padding=padding,
+
+            dilation=dilation,
+
+            ceil_mode=ceil_mode,
+
+            return_indices=return_indices,
+
+        )
+
+    if stride is None:
+
+        stride = torch.jit.annotate(list[int], [])
+
+    return torch.max_pool2d(input, kernel_size, stride, padding, dilation, ceil_mode)
+
+
+
+
+
+max_pool2d = boolean_dispatch(
+
+    arg_name="return_indices",
+
+    arg_index=6,
+
+    default=False,
+
+    if_true=max_pool2d_with_indices,
+
+    if_false=_max_pool2d,
+
+    module_name=__name__,
+
+    func_name="max_pool2d",
+
+)
+
+
+
+
+
+def max_pool3d_with_indices(
+
+    input: Tensor,
+
+    kernel_size: BroadcastingList3[int],
+
+    stride: Optional[BroadcastingList3[int]] = None,
+
+    padding: BroadcastingList3[int] = 0,
+
+    dilation: BroadcastingList3[int] = 1,
+
+    ceil_mode: bool = False,
+
+    return_indices: bool = False,
+
+) -> tuple[Tensor, Tensor]:              
+
+    
+
+    if has_torch_function_unary(input):
+
+        return handle_torch_function(
+
+            max_pool3d_with_indices,
+
+            (input,),
+
+            input,
+
+            kernel_size,
+
+            stride=stride,
+
+            padding=padding,
+
+            dilation=dilation,
+
+            ceil_mode=ceil_mode,
+
+            return_indices=return_indices,
+
+        )
+
+    if stride is None:
+
+        stride = torch.jit.annotate(list[int], [])
+
+    return torch._C._nn.max_pool3d_with_indices(
+
+        input, kernel_size, stride, padding, dilation, ceil_mode
+
+    )
+
+
+
+
+
+def _max_pool3d(
+
+    input: Tensor,
+
+    kernel_size: BroadcastingList3[int],
+
+    stride: Optional[BroadcastingList3[int]] = None,
+
+    padding: BroadcastingList3[int] = 0,
+
+    dilation: BroadcastingList3[int] = 1,
+
+    ceil_mode: bool = False,
+
+    return_indices: bool = False,
+
+) -> Tensor:
+
+    if has_torch_function_unary(input):
+
+        return handle_torch_function(
+
+            max_pool3d,
+
+            (input,),
+
+            input,
+
+            kernel_size,
+
+            stride=stride,
+
+            padding=padding,
+
+            dilation=dilation,
+
+            ceil_mode=ceil_mode,
+
+            return_indices=return_indices,
+
+        )
+
+    if stride is None:
+
+        stride = torch.jit.annotate(list[int], [])
+
+    return torch.max_pool3d(input, kernel_size, stride, padding, dilation, ceil_mode)
+
+
+
+
+
+max_pool3d = boolean_dispatch(
+
+    arg_name="return_indices",
+
+    arg_index=6,
+
+    default=False,
+
+    if_true=max_pool3d_with_indices,
+
+    if_false=_max_pool3d,
+
+    module_name=__name__,
+
+    func_name="max_pool3d",
+
+)
+
+
+
+
+
+def _unpool_output_size(
+
+    input: Tensor,
+
+    kernel_size: list[int],
+
+    stride: list[int],
+
+    padding: list[int],
+
+    output_size: Optional[list[int]],
+
+) -> list[int]:
+
+    input_size = input.size()
+
+    default_size = torch.jit.annotate(list[int], [])
+
+    for d in range(len(kernel_size)):
+
+        default_size.append(
+
+            (input_size[-len(kernel_size) + d] - 1) * stride[d]
+
+            + kernel_size[d]
+
+            - 2 * padding[d]
+
+        )
+
+    if output_size is None:
+
+        ret = default_size
+
+    else:
+
+        if len(output_size) == len(kernel_size) + 2:
+
+            output_size = output_size[2:]
+
+        if len(output_size) != len(kernel_size):
+
+            raise ValueError(
+
+                "output_size should be a sequence containing "
+
+                f"{len(kernel_size)} or {len(kernel_size) + 2} elements, but it has a length of '{len(output_size)}'"
+
+            )
+
+        for d in range(len(kernel_size)):
+
+            min_size = default_size[d] - stride[d]
+
+            max_size = default_size[d] + stride[d]
+
+            if not (min_size < output_size[d] < max_size):
+
+                raise ValueError(
+
+                    f'invalid output_size "{output_size}" (dim {d} must be between {min_size} and {max_size})'
+
+                )
+
+
+
+        ret = output_size
+
+    return ret
+
+
+
+
+
+def max_unpool1d(
+
+    input: Tensor,
+
+    indices: Tensor,
+
+    kernel_size: BroadcastingList1[int],
+
+    stride: Optional[BroadcastingList1[int]] = None,
+
+    padding: BroadcastingList1[int] = 0,
+
+    output_size: Optional[BroadcastingList1[int]] = None,
+
+) -> Tensor:
+
+    
+
+    if has_torch_function_unary(input):
+
+        return handle_torch_function(
+
+            max_unpool1d,
+
+            (input,),
+
+            input,
+
+            indices,
+
+            kernel_size,
+
+            stride=stride,
+
+            padding=padding,
+
+            output_size=output_size,
+
+        )
+
+    kernel_size = _single(kernel_size)
+
+    if stride is not None:
+
+        _stride = _single(stride)
+
+    else:
+
+        _stride = kernel_size
+
+    padding = _single(padding)
+
+    output_size = _unpool_output_size(input, kernel_size, _stride, padding, output_size)
+
+    if isinstance(output_size, list):
+
+        output_size = output_size + [1]
+
+    else:
+
+        output_size = output_size + (1,)
+
+    return torch._C._nn.max_unpool2d(
+
+        input.unsqueeze(-1), indices.unsqueeze(-1), output_size
+
+    ).squeeze(-1)
+
+
+
+
+
+def max_unpool2d(
+
+    input: Tensor,
+
+    indices: Tensor,
+
+    kernel_size: BroadcastingList2[int],
+
+    stride: Optional[BroadcastingList2[int]] = None,
+
+    padding: BroadcastingList2[int] = 0,
+
+    output_size: Optional[BroadcastingList2[int]] = None,
+
+) -> Tensor:
+
+    
+
+    if has_torch_function_unary(input):
+
+        return handle_torch_function(
+
+            max_unpool2d,
+
+            (input,),
+
+            input,
+
+            indices,
+
+            kernel_size,
+
+            stride=stride,
+
+            padding=padding,
+
+            output_size=output_size,
+
+        )
+
+    kernel_size = _pair(kernel_size)
+
+    if stride is not None:
+
+        _stride = _pair(stride)
+
+    else:
+
+        _stride = kernel_size
+
+    padding = _pair(padding)
+
+    output_size = _unpool_output_size(input, kernel_size, _stride, padding, output_size)
+
+    return torch._C._nn.max_unpool2d(input, indices, output_size)
+
+
+
+
+
+def max_unpool3d(
+
+    input: Tensor,
+
+    indices: Tensor,
+
+    kernel_size: BroadcastingList3[int],
+
+    stride: Optional[BroadcastingList3[int]] = None,
+
+    padding: BroadcastingList3[int] = 0,
+
+    output_size: Optional[BroadcastingList3[int]] = None,
+
+) -> Tensor:
+
+    
+
+    if has_torch_function_unary(input):
+
+        return handle_torch_function(
+
+            max_unpool3d,
+
+            (input,),
+
+            input,
+
+            indices,
+
+            kernel_size,
+
+            stride=stride,
+
+            padding=padding,
+
+            output_size=output_size,
+
+        )
+
+    kernel_size = _triple(kernel_size)
+
+    if stride is not None:
+
+        _stride = _triple(stride)
+
+    else:
+
+        _stride = kernel_size
+
+    padding = _triple(padding)
+
+    output_size = _unpool_output_size(input, kernel_size, _stride, padding, output_size)
+
+    return torch._C._nn.max_unpool3d(input, indices, output_size, _stride, padding)
+
+
+
+
+
+def lp_pool3d(
+
+    input: Tensor,
+
+    norm_type: Union[int, float],
+
+    kernel_size: BroadcastingList3[int],
+
+    stride: Optional[BroadcastingList3[int]] = None,
+
+    ceil_mode: bool = False,
+
+) -> Tensor:
+
+    
+
+    if has_torch_function_unary(input):
+
+        return handle_torch_function(
+
+            lp_pool3d,
+
+            (input,),
+
+            input,
+
+            norm_type,
+
+            kernel_size,
+
+            stride=stride,
+
+            ceil_mode=ceil_mode,
+
+        )
+
+    kd, kw, kh = _triple(kernel_size)
+
+    if stride is not None:
+
+        out = avg_pool3d(input.pow(norm_type), kernel_size, stride, 0, ceil_mode)
+
+    else:
+
+        out = avg_pool3d(
+
+            input.pow(norm_type), kernel_size, padding=0, ceil_mode=ceil_mode
+
+        )
+
+
+
+    return (
+
+        (torch.sign(out) * relu(torch.abs(out))).mul(kd * kw * kh).pow(1.0 / norm_type)
+
+    )
+
+
+
+
+
+def lp_pool2d(
+
+    input: Tensor,
+
+    norm_type: Union[int, float],
+
+    kernel_size: BroadcastingList2[int],
+
+    stride: Optional[BroadcastingList2[int]] = None,
+
+    ceil_mode: bool = False,
+
+) -> Tensor:
+
+    
+
+    if has_torch_function_unary(input):
+
+        return handle_torch_function(
+
+            lp_pool2d,
+
+            (input,),
+
+            input,
+
+            norm_type,
+
+            kernel_size,
+
+            stride=stride,
+
+            ceil_mode=ceil_mode,
+
+        )
+
+    kw, kh = _pair(kernel_size)
+
+    if stride is not None:
+
+        out = avg_pool2d(input.pow(norm_type), kernel_size, stride, 0, ceil_mode)
+
+    else:
+
+        out = avg_pool2d(
+
+            input.pow(norm_type), kernel_size, padding=0, ceil_mode=ceil_mode
+
+        )
+
+
+
+    return (torch.sign(out) * relu(torch.abs(out))).mul(kw * kh).pow(1.0 / norm_type)
+
+
+
+
+
+def lp_pool1d(
+
+    input: Tensor,
+
+    norm_type: Union[int, float],
+
+    kernel_size: int,
+
+    stride: Optional[BroadcastingList1[int]] = None,
+
+    ceil_mode: bool = False,
+
+) -> Tensor:
+
+    
+
+    if has_torch_function_unary(input):
+
+        return handle_torch_function(
+
+            lp_pool1d,
+
+            (input,),
+
+            input,
+
+            norm_type,
+
+            kernel_size,
+
+            stride=stride,
+
+            ceil_mode=ceil_mode,
+
+        )
+
+    if stride is not None:
+
+        out = avg_pool1d(input.pow(norm_type), kernel_size, stride, 0, ceil_mode)
+
+    else:
+
+        out = avg_pool1d(
+
+            input.pow(norm_type), kernel_size, padding=0, ceil_mode=ceil_mode
+
+        )
+
+
+
+    return (
+
+        (torch.sign(out) * relu(torch.abs(out))).mul(kernel_size).pow(1.0 / norm_type)
+
+    )
+
+
+
+
+
+def adaptive_max_pool1d_with_indices(
+
+    input: Tensor,
+
+    output_size: BroadcastingList1[int],
+
+    return_indices: bool = False,
+
+) -> tuple[Tensor, Tensor]:              
+
+    
+
+    if has_torch_function_unary(input):
+
+        return handle_torch_function(
+
+            adaptive_max_pool1d_with_indices,
+
+            (input,),
+
+            input,
+
+            output_size,
+
+            return_indices=return_indices,
+
+        )
+
+    return torch.adaptive_max_pool1d(input, output_size)
+
+
+
+
+
+def _adaptive_max_pool1d(
+
+    input: Tensor,
+
+    output_size: BroadcastingList1[int],
+
+    return_indices: bool = False,
+
+) -> Tensor:
+
+    if has_torch_function_unary(input):
+
+        return handle_torch_function(
+
+            adaptive_max_pool1d,
+
+            (input,),
+
+            input,
+
+            output_size,
+
+            return_indices=return_indices,
+
+        )
+
+    return adaptive_max_pool1d_with_indices(input, output_size)[0]
+
+
+
+
+
+adaptive_max_pool1d = boolean_dispatch(
+
+    arg_name="return_indices",
+
+    arg_index=2,
+
+    default=False,
+
+    if_true=adaptive_max_pool1d_with_indices,
+
+    if_false=_adaptive_max_pool1d,
+
+    module_name=__name__,
+
+    func_name="adaptive_max_pool1d",
+
+)
+
+
+
+
+
+def adaptive_max_pool2d_with_indices(
+
+    input: Tensor,
+
+    output_size: BroadcastingList2[int],
+
+    return_indices: bool = False,
+
+) -> tuple[Tensor, Tensor]:              
+
+    
+
+    if has_torch_function_unary(input):
+
+        return handle_torch_function(
+
+            adaptive_max_pool2d_with_indices,
+
+            (input,),
+
+            input,
+
+            output_size,
+
+            return_indices=return_indices,
+
+        )
+
+    output_size = _list_with_default(output_size, input.size())
+
+    return torch._C._nn.adaptive_max_pool2d(input, output_size)
+
+
+
+
+
+def _adaptive_max_pool2d(
+
+    input: Tensor,
+
+    output_size: BroadcastingList2[int],
+
+    return_indices: bool = False,
+
+) -> Tensor:
+
+    if has_torch_function_unary(input):
+
+        return handle_torch_function(
+
+            adaptive_max_pool2d,
+
+            (input,),
+
+            input,
+
+            output_size,
+
+            return_indices=return_indices,
+
+        )
+
+    return adaptive_max_pool2d_with_indices(input, output_size)[0]
+
+
+
+
+
+adaptive_max_pool2d = boolean_dispatch(
+
+    arg_name="return_indices",
+
+    arg_index=2,
+
+    default=False,
+
+    if_true=adaptive_max_pool2d_with_indices,
+
+    if_false=_adaptive_max_pool2d,
+
+    module_name=__name__,
+
+    func_name="adaptive_max_pool2d",
+
+)
+
+
+
+
+
+def adaptive_max_pool3d_with_indices(
+
+    input: Tensor,
+
+    output_size: BroadcastingList3[int],
+
+    return_indices: bool = False,
+
+) -> tuple[Tensor, Tensor]:              
+
+    
+
+    if has_torch_function_unary(input):
+
+        return handle_torch_function(
+
+            adaptive_max_pool3d_with_indices,
+
+            (input,),
+
+            input,
+
+            output_size,
+
+            return_indices=return_indices,
+
+        )
+
+    output_size = _list_with_default(output_size, input.size())
+
+    return torch._C._nn.adaptive_max_pool3d(input, output_size)
+
+
+
+
+
+def _adaptive_max_pool3d(
+
+    input: Tensor,
+
+    output_size: BroadcastingList3[int],
+
+    return_indices: bool = False,
+
+) -> Tensor:
+
+    if has_torch_function_unary(input):
+
+        return handle_torch_function(
+
+            adaptive_max_pool3d,
+
+            (input,),
+
+            input,
+
+            output_size,
+
+            return_indices=return_indices,
+
+        )
+
+    return adaptive_max_pool3d_with_indices(input, output_size)[0]
+
+
+
+
+
+adaptive_max_pool3d = boolean_dispatch(
+
+    arg_name="return_indices",
+
+    arg_index=2,
+
+    default=False,
+
+    if_true=adaptive_max_pool3d_with_indices,
+
+    if_false=_adaptive_max_pool3d,
+
+    module_name=__name__,
+
+    func_name="adaptive_max_pool3d",
+
+)
+
+
+
+
+
+adaptive_avg_pool1d = _add_docstr(
+
+    torch.adaptive_avg_pool1d,
+
+    r"""
+adaptive_avg_pool1d(input, output_size) -> Tensor
+
+Applies a 1D adaptive average pooling over an input signal composed of
+several input planes.
+
+See :class:`~torch.nn.AdaptiveAvgPool1d` for details and output shape.
+
+Args:
+    output_size: the target output size (single integer)
+""",
+
+)
+
+
+
+
+
+def adaptive_avg_pool2d(input: Tensor, output_size: BroadcastingList2[int]) -> Tensor:
+
+    
+
+    if has_torch_function_unary(input):
+
+        return handle_torch_function(adaptive_avg_pool2d, (input,), input, output_size)
+
+    _output_size = _list_with_default(output_size, input.size())
+
+    return torch._C._nn.adaptive_avg_pool2d(input, _output_size)
+
+
+
+
+
+def adaptive_avg_pool3d(input: Tensor, output_size: BroadcastingList3[int]) -> Tensor:
+
+    
+
+    if has_torch_function_unary(input):
+
+        return handle_torch_function(adaptive_avg_pool3d, (input,), input, output_size)
+
+    _output_size = _list_with_default(output_size, input.size())
+
+    return torch._C._nn.adaptive_avg_pool3d(input, _output_size)
+
+
+
+
+
+                      
+
+def dropout(
+
+    input: Tensor,
+
+    p: float = 0.5,
+
+    training: bool = True,
+
+    inplace: bool = False,
+
+) -> Tensor:
+
+    
+
+    if has_torch_function_unary(input):
+
+        return handle_torch_function(
+
+            dropout, (input,), input, p=p, training=training, inplace=inplace
+
+        )
+
+    if p < 0.0 or p > 1.0:
+
+        raise ValueError(f"dropout probability has to be between 0 and 1, but got {p}")
+
+    return (
+
+        _VF.dropout_(input, p, training) if inplace else _VF.dropout(input, p, training)
+
+    )
+
+
+
+
+
+def alpha_dropout(
+
+    input: Tensor,
+
+    p: float = 0.5,
+
+    training: bool = False,
+
+    inplace: bool = False,
+
+) -> Tensor:
+
+    
+
+    if has_torch_function_unary(input):
+
+        return handle_torch_function(
+
+            alpha_dropout, (input,), input, p=p, training=training, inplace=inplace
+
+        )
+
+    if p < 0.0 or p > 1.0:
+
+        raise ValueError(f"dropout probability has to be between 0 and 1, but got {p}")
+
+    return (
+
+        _VF.alpha_dropout_(input, p, training)
+
+        if inplace
+
+        else _VF.alpha_dropout(input, p, training)
+
+    )
+
+
+
+
+
+def dropout1d(
+
+    input: Tensor,
+
+    p: float = 0.5,
+
+    training: bool = True,
+
+    inplace: bool = False,
+
+) -> Tensor:
+
+    
+
+    if has_torch_function_unary(input):
+
+        return handle_torch_function(
+
+            dropout1d, (input,), input, p=p, training=training, inplace=inplace
+
+        )
+
+    if p < 0.0 or p > 1.0:
+
+        raise ValueError(f"dropout probability has to be between 0 and 1, but got {p}")
+
+    inp_dim = input.dim()
+
+    if inp_dim not in (2, 3):
+
+        raise RuntimeError(
+
+            f"dropout1d: Expected 2D or 3D input, but received a {inp_dim}D input. "
+
+            "Note that dropout1d exists to provide channel-wise dropout on inputs with 1 "
+
+            "spatial dimension, a channel dimension, and an optional batch dimension "
+
+            "(i.e. 2D or 3D inputs)."
+
+        )
+
+
+
+    is_batched = inp_dim == 3
+
+    if not is_batched:
+
+        input = input.unsqueeze_(0) if inplace else input.unsqueeze(0)
+
+
+
+    result = (
+
+        _VF.feature_dropout_(input, p, training)
+
+        if inplace
+
+        else _VF.feature_dropout(input, p, training)
+
+    )
+
+
+
+    if not is_batched:
+
+        result = result.squeeze_(0) if inplace else result.squeeze(0)
+
+
+
+    return result
+
+
+
+
+
+def dropout2d(
+
+    input: Tensor,
+
+    p: float = 0.5,
+
+    training: bool = True,
+
+    inplace: bool = False,
+
+) -> Tensor:
+
+    
+
+    if has_torch_function_unary(input):
+
+        return handle_torch_function(
+
+            dropout2d, (input,), input, p=p, training=training, inplace=inplace
+
+        )
+
+    if p < 0.0 or p > 1.0:
+
+        raise ValueError(f"dropout probability has to be between 0 and 1, but got {p}")
+
+    inp_dim = input.dim()
+
+    if inp_dim not in (3, 4):
+
+        warn_msg = (
+
+            f"dropout2d: Received a {inp_dim}-D input to dropout2d, which is deprecated "
+
+            "and will result in an error in a future release. To retain the behavior "
+
+            "and silence this warning, please use dropout instead. Note that dropout2d "
+
+            "exists to provide channel-wise dropout on inputs with 2 spatial dimensions, "
+
+            "a channel dimension, and an optional batch dimension (i.e. 3D or 4D inputs)."
+
+        )
+
+        warnings.warn(warn_msg)
+
+
+
+                                                                                           
+
+                                                                                            
+
+                                          
+
+                                                         
+
+    if inp_dim == 3:
+
+        warnings.warn(
+
+            "dropout2d: Received a 3D input to dropout2d and assuming that channel-wise "
+
+            "1D dropout behavior is desired - input is interpreted as shape (N, C, L), where C "
+
+            "is the channel dim. This behavior will change in a future release to interpret the "
+
+            "input as one without a batch dimension, i.e. shape (C, H, W). To maintain the 1D "
+
+            "channel-wise dropout behavior, please switch to using dropout1d instead."
+
+        )
+
+
+
+    result = (
+
+        _VF.feature_dropout_(input, p, training)
+
+        if inplace
+
+        else _VF.feature_dropout(input, p, training)
+
+    )
+
+
+
+    return result
+
+
+
+
+
+def dropout3d(
+
+    input: Tensor,
+
+    p: float = 0.5,
+
+    training: bool = True,
+
+    inplace: bool = False,
+
+) -> Tensor:
+
+    
+
+    if has_torch_function_unary(input):
+
+        return handle_torch_function(
+
+            dropout3d, (input,), input, p=p, training=training, inplace=inplace
+
+        )
+
+    if p < 0.0 or p > 1.0:
+
+        raise ValueError(f"dropout probability has to be between 0 and 1, but got {p}")
+
+    inp_dim = input.dim()
+
+    if inp_dim not in (4, 5):
+
+        warn_msg = (
+
+            f"dropout3d: Received a {inp_dim}-D input to dropout3d, which is deprecated "
+
+            "and will result in an error in a future release. To retain the behavior "
+
+            "and silence this warning, please use dropout instead. Note that dropout3d "
+
+            "exists to provide channel-wise dropout on inputs with 3 spatial dimensions, "
+
+            "a channel dimension, and an optional batch dimension (i.e. 4D or 5D inputs)."
+
+        )
+
+        warnings.warn(warn_msg)
+
+
+
+    is_batched = inp_dim == 5
+
+    if not is_batched:
+
+        input = input.unsqueeze_(0) if inplace else input.unsqueeze(0)
+
+
+
+    result = (
+
+        _VF.feature_dropout_(input, p, training)
+
+        if inplace
+
+        else _VF.feature_dropout(input, p, training)
+
+    )
+
+
+
+    if not is_batched:
+
+        result = result.squeeze_(0) if inplace else result.squeeze(0)
+
+    return result
+
+
+
+
+
+def feature_alpha_dropout(
+
+    input: Tensor,
+
+    p: float = 0.5,
+
+    training: bool = False,
+
+    inplace: bool = False,
+
+) -> Tensor:
+
+    
+
+    if has_torch_function_unary(input):
+
+        return handle_torch_function(
+
+            feature_alpha_dropout,
+
+            (input,),
+
+            input,
+
+            p=p,
+
+            training=training,
+
+            inplace=inplace,
+
+        )
+
+    if p < 0.0 or p > 1.0:
+
+        raise ValueError(f"dropout probability has to be between 0 and 1, but got {p}")
+
+    return (
+
+        _VF.feature_alpha_dropout_(input, p, training)
+
+        if inplace
+
+        else _VF.feature_alpha_dropout(input, p, training)
+
+    )
+
+
+
+
+
+def _threshold(
+
+    input: Tensor,
+
+    threshold: float,
+
+    value: float,
+
+    inplace: bool = False,
+
+) -> Tensor:
+
+    
+
+    if has_torch_function_unary(input):
+
+        return handle_torch_function(
+
+            _threshold, (input,), input, threshold, value, inplace=inplace
+
+        )
+
+    if inplace:
+
+        result = _VF.threshold_(input, threshold, value)
+
+    else:
+
+        result = _VF.threshold(input, threshold, value)
+
+    return result
+
+
+
+
+
+                                                                    
+
+                                                                
+
+                                                
+
+threshold = _threshold
+
+
+
+threshold_ = _add_docstr(
+
+    _VF.threshold_,
+
+    r"""
+threshold_(input, threshold, value) -> Tensor
+
+In-place version of :func:`~threshold`.
+""",
+
+)
+
+
+
+
+
+def relu(input: Tensor, inplace: bool = False) -> Tensor:                   
+
+    
+
+    if has_torch_function_unary(input):
+
+        return handle_torch_function(relu, (input,), input, inplace=inplace)
+
+    if inplace:
+
+        result = torch.relu_(input)
+
+    else:
+
+        result = torch.relu(input)
+
+    return result
+
+
+
+
+
+relu_ = _add_docstr(
+
+    torch.relu_,
+
+    r"""
+relu_(input) -> Tensor
+
+In-place version of :func:`~relu`.
+""",
+
+)
+
+
+
+
+
+def glu(input: Tensor, dim: int = -1) -> Tensor:                   
+
+    
+
+    if has_torch_function_unary(input):
+
+        return handle_torch_function(glu, (input,), input, dim=dim)
+
+    if input.dim() == 0:
+
+        raise RuntimeError(
+
+            "glu does not support scalars because halving size must be even"
+
+        )
+
+    return torch._C._nn.glu(input, dim)
+
+
+
+
+
+def hardtanh(
+
+    input: Tensor,
+
+    min_val: float = -1.0,
+
+    max_val: float = 1.0,
+
+    inplace: bool = False,
+
+) -> Tensor:                   
+
+    
+
+    if has_torch_function_unary(input):
+
+        return handle_torch_function(
+
+            hardtanh, (input,), input, min_val=min_val, max_val=max_val, inplace=inplace
+
+        )
+
+    if min_val > max_val:
+
+        raise ValueError("min_val cannot be greater than max_val")
+
+    if inplace:
+
+        result = torch._C._nn.hardtanh_(input, min_val, max_val)
+
+    else:
+
+        result = torch._C._nn.hardtanh(input, min_val, max_val)
+
+    return result
+
+
+
+
+
+hardtanh_ = _add_docstr(
+
+    torch._C._nn.hardtanh_,
+
+    r"""
+hardtanh_(input, min_val=-1., max_val=1.) -> Tensor
+
+In-place version of :func:`~hardtanh`.
+""",
+
+)
+
+
+
+
+
+def relu6(input: Tensor, inplace: bool = False) -> Tensor:                   
+
+    
+
+    if has_torch_function_unary(input):
+
+        return handle_torch_function(relu6, (input,), input, inplace=inplace)
+
+    if inplace:
+
+        result = torch._C._nn.relu6_(input)
+
+    else:
+
+        result = torch._C._nn.relu6(input)
+
+    return result
+
+
+
+
+
+def elu(input: Tensor, alpha: float = 1.0, inplace: bool = False) -> Tensor:
+
+    
+
+    if has_torch_function_unary(input):
+
+        return handle_torch_function(elu, (input,), input, alpha=alpha, inplace=inplace)
+
+    if inplace:
+
+        result = torch._C._nn.elu_(input, alpha)
+
+    else:
+
+        result = torch._C._nn.elu(input, alpha)
+
+    return result
+
+
+
+
+
+elu_ = _add_docstr(
+
+    torch._C._nn.elu_,
+
+    r"""
+elu_(input, alpha=1.) -> Tensor
+
+In-place version of :func:`~elu`.
+""",
+
+)
+
+
+
+
+
+def selu(input: Tensor, inplace: bool = False) -> Tensor:                   
+
+    
+
+    if has_torch_function_unary(input):
+
+        return handle_torch_function(selu, (input,), input, inplace=inplace)
+
+    if inplace:
+
+        result = torch.selu_(input)
+
+    else:
+
+        result = torch.selu(input)
+
+    return result
+
+
+
+
+
+selu_ = _add_docstr(
+
+    torch.selu_,
+
+    r"""
+selu_(input) -> Tensor
+
+In-place version of :func:`~selu`.
+""",
+
+)
+
+
+
+
+
+def celu(
+
+    input: Tensor,
+
+    alpha: float = 1.0,
+
+    inplace: bool = False,
+
+) -> Tensor:                   
+
+    
+
+    if has_torch_function_unary(input):
+
+        return handle_torch_function(
+
+            celu, (input,), input, alpha=alpha, inplace=inplace
+
+        )
+
+    if inplace:
+
+        result = torch.celu_(input, alpha)
+
+    else:
+
+        result = torch.celu(input, alpha)
+
+    return result
+
+
+
+
+
+celu_ = _add_docstr(
+
+    torch.celu_,
+
+    r"""
+celu_(input, alpha=1.) -> Tensor
+
+In-place version of :func:`~celu`.
+""",
+
+)
+
+
+
+
+
+def leaky_relu(
+
+    input: Tensor,
+
+    negative_slope: float = 0.01,
+
+    inplace: bool = False,
+
+) -> Tensor:                   
+
+    
+
+    if has_torch_function_unary(input):
+
+        return handle_torch_function(
+
+            leaky_relu, (input,), input, negative_slope=negative_slope, inplace=inplace
+
+        )
+
+    if inplace:
+
+        result = torch._C._nn.leaky_relu_(input, negative_slope)
+
+    else:
+
+        result = torch._C._nn.leaky_relu(input, negative_slope)
+
+    return result
+
+
+
+
+
+leaky_relu_ = _add_docstr(
+
+    torch._C._nn.leaky_relu_,
+
+    r"""
+leaky_relu_(input, negative_slope=0.01) -> Tensor
+
+In-place version of :func:`~leaky_relu`.
+""",
+
+)
+
+
+
+
+
+prelu = _add_docstr(
+
+    torch.prelu,
+
+    r"""prelu(input, weight) -> Tensor
+
+Applies element-wise the function
+:math:`\text{PReLU}(x) = \max(0,x) + \text{weight} * \min(0,x)` where weight is a
+learnable parameter.
+
+.. note::
+    `weight` is expected to be a scalar or 1-D tensor. If `weight` is 1-D,
+    its size must match the number of input channels, determined by
+    `input.size(1)` when `input.dim() >= 2`, otherwise 1.
+    In the 1-D case, note that when `input` has dim > 2, `weight` can be expanded
+    to the shape of `input` in a way that is not possible using normal
+    :ref:`broadcasting semantics<broadcasting-semantics>`.
+
+See :class:`~torch.nn.PReLU` for more details.
+""",
+
+)
+
+
+
+
+
+def rrelu(
+
+    input: Tensor,
+
+    lower: float = 1.0 / 8,
+
+    upper: float = 1.0 / 3,
+
+    training: bool = False,
+
+    inplace: bool = False,
+
+) -> Tensor:                   
+
+    
+
+    if has_torch_function_unary(input):
+
+        return handle_torch_function(
+
+            rrelu,
+
+            (input,),
+
+            input,
+
+            lower=lower,
+
+            upper=upper,
+
+            training=training,
+
+            inplace=inplace,
+
+        )
+
+    if inplace:
+
+        result = torch.rrelu_(input, lower, upper, training)
+
+    else:
+
+        result = torch.rrelu(input, lower, upper, training)
+
+    return result
+
+
+
+
+
+rrelu_ = _add_docstr(
+
+    torch.rrelu_,
+
+    r"""
+rrelu_(input, lower=1./8, upper=1./3, training=False) -> Tensor
+
+In-place version of :func:`~rrelu`.
+""",
+
+)
+
+
+
+logsigmoid = _add_docstr(
+
+    torch._C._nn.log_sigmoid,
+
+    r"""
+logsigmoid(input) -> Tensor
+
+Applies element-wise :math:`\text{LogSigmoid}(x_i) = \log \left(\frac{1}{1 + \exp(-x_i)}\right)`
+
+See :class:`~torch.nn.LogSigmoid` for more details.
+""",
+
+)
+
+
+
+gelu = _add_docstr(
+
+    torch._C._nn.gelu,
+
+    r"""
+gelu(input, approximate = 'none') -> Tensor
+
+When the approximate argument is 'none', it applies element-wise the function
+:math:`\text{GELU}(x) = x * \Phi(x)`
+
+where :math:`\Phi(x)` is the Cumulative Distribution Function for Gaussian Distribution.
+
+When the approximate argument is 'tanh', Gelu is estimated with
+
+.. math::
+    \text{GELU}(x) = 0.5 * x * (1 + \text{Tanh}(\sqrt{2 / \pi} * (x + 0.044715 * x^3)))
+
+See `Gaussian Error Linear Units (GELUs) <https://arxiv.org/abs/1606.08415>`_.
+""",
+
+)
+
+
+
+hardshrink = _add_docstr(
+
+    torch.hardshrink,
+
+    r"""
+hardshrink(input, lambd=0.5) -> Tensor
+
+Applies the hard shrinkage function element-wise
+
+See :class:`~torch.nn.Hardshrink` for more details.
+""",
+
+)
+
+
+
+
+
+def tanhshrink(input):                   
+
+    
+
+    if has_torch_function_unary(input):
+
+        return handle_torch_function(tanhshrink, (input,), input)
+
+    return input - input.tanh()
+
+
+
+
+
+def softsign(input):                   
+
+    
+
+    if has_torch_function_unary(input):
+
+        return handle_torch_function(softsign, (input,), input)
+
+    return input / (input.abs() + 1)
+
+
+
+
+
+softplus = _add_docstr(
+
+    torch._C._nn.softplus,
+
+    r"""
+softplus(input, beta=1, threshold=20) -> Tensor
+
+Applies element-wise, the function :math:`\text{Softplus}(x) = \frac{1}{\beta} * \log(1 + \exp(\beta * x))`.
+
+For numerical stability the implementation reverts to the linear function
+when :math:`input \times \beta > threshold`.
+
+See :class:`~torch.nn.Softplus` for more details.
+""",
+
+)
+
+
+
+
+
+def _get_softmax_dim(name: str, ndim: int, stacklevel: int) -> int:
+
+    warnings.warn(
+
+        f"Implicit dimension choice for {name} has been deprecated. "
+
+        "Change the call to include dim=X as an argument.",
+
+        stacklevel=stacklevel,
+
+    )
+
+    if ndim == 0 or ndim == 1 or ndim == 3:
+
+        ret = 0
+
+    else:
+
+        ret = 1
+
+    return ret
+
+
+
+
+
+def softmin(
+
+    input: Tensor,
+
+    dim: Optional[int] = None,
+
+    _stacklevel: int = 3,
+
+    dtype: Optional[DType] = None,
+
+) -> Tensor:
+
+    
+
+    if has_torch_function_unary(input):
+
+        return handle_torch_function(
+
+            softmin, (input,), input, dim=dim, _stacklevel=_stacklevel, dtype=dtype
+
+        )
+
+    if dim is None:
+
+        dim = _get_softmax_dim("softmin", input.dim(), _stacklevel)
+
+    if dtype is None:
+
+        ret = (-input).softmax(dim)
+
+    else:
+
+        ret = (-input).softmax(dim, dtype=dtype)
+
+    return ret
+
+
+
+
+
+def softmax(
+
+    input: Tensor,
+
+    dim: Optional[int] = None,
+
+    _stacklevel: int = 3,
+
+    dtype: Optional[DType] = None,
+
+) -> Tensor:
+
+    
+
+    if has_torch_function_unary(input):
+
+        return handle_torch_function(
+
+            softmax, (input,), input, dim=dim, _stacklevel=_stacklevel, dtype=dtype
+
+        )
+
+    if dim is None:
+
+        dim = _get_softmax_dim("softmax", input.dim(), _stacklevel)
+
+    if dtype is None:
+
+        ret = input.softmax(dim)
+
+    else:
+
+        ret = input.softmax(dim, dtype=dtype)
+
+    return ret
+
+
+
+
+
+def gumbel_softmax(
+
+    logits: Tensor,
+
+    tau: float = 1,
+
+    hard: bool = False,
+
+    eps: float = 1e-10,
+
+    dim: int = -1,
+
+) -> Tensor:
+
+    
+
+    if has_torch_function_unary(logits):
+
+        return handle_torch_function(
+
+            gumbel_softmax, (logits,), logits, tau=tau, hard=hard, eps=eps, dim=dim
+
+        )
+
+    if eps != 1e-10:
+
+        warnings.warn("`eps` parameter is deprecated and has no effect.")
+
+
+
+    gumbels = (
+
+        -torch.empty_like(logits, memory_format=torch.legacy_contiguous_format)
+
+        .exponential_()
+
+        .log()
+
+    )                
+
+    gumbels = (logits + gumbels) / tau                       
+
+    y_soft = gumbels.softmax(dim)
+
+
+
+    if hard:
+
+                           
+
+        index = y_soft.max(dim, keepdim=True)[1]
+
+        y_hard = torch.zeros_like(
+
+            logits, memory_format=torch.legacy_contiguous_format
+
+        ).scatter_(dim, index, 1.0)
+
+        ret = y_hard - y_soft.detach() + y_soft
+
+    else:
+
+                                  
+
+        ret = y_soft
+
+    return ret
+
+
+
+
+
+def log_softmax(
+
+    input: Tensor,
+
+    dim: Optional[int] = None,
+
+    _stacklevel: int = 3,
+
+    dtype: Optional[DType] = None,
+
+) -> Tensor:
+
+    
+
+    if has_torch_function_unary(input):
+
+        return handle_torch_function(
+
+            log_softmax, (input,), input, dim=dim, _stacklevel=_stacklevel, dtype=dtype
+
+        )
+
+    if dim is None:
+
+        dim = _get_softmax_dim("log_softmax", input.dim(), _stacklevel)
+
+    if dtype is None:
+
+        ret = input.log_softmax(dim)
+
+    else:
+
+        ret = input.log_softmax(dim, dtype=dtype)
+
+    return ret
+
+
+
+
+
+softshrink = _add_docstr(
+
+    torch._C._nn.softshrink,
+
+    r"""
+softshrink(input, lambd=0.5) -> Tensor
+
+Applies the soft shrinkage function elementwise
+
+See :class:`~torch.nn.Softshrink` for more details.
+""",
+
+)
+
+
+
+
+
+def tanh(input):                   
+
+    
+
+    return input.tanh()
+
+
+
+
+
+def sigmoid(input):                   
+
+    
+
+    return input.sigmoid()
+
+
+
+
+
+def hardsigmoid(input: Tensor, inplace: bool = False) -> Tensor:
+
+    
+
+    if has_torch_function_unary(input):
+
+        return handle_torch_function(hardsigmoid, (input,), input, inplace=inplace)
+
+    if inplace:
+
+        return torch._C._nn.hardsigmoid_(input)
+
+    return torch._C._nn.hardsigmoid(input)
+
+
+
+
+
+linear = _add_docstr(
+
+    torch._C._nn.linear,
+
+    r"""
+linear(input, weight, bias=None) -> Tensor
+
+Applies a linear transformation to the incoming data: :math:`y = xA^T + b`.
+
+This operation supports 2-D :attr:`weight` with :ref:`sparse layout<sparse-docs>`
+
+{sparse_beta_warning}
+
+This operator supports :ref:`TensorFloat32<tf32_on_ampere>`.
+
+Shape:
+
+    - Input: :math:`(*, in\_features)` where `*` means any number of
+      additional dimensions, including none
+    - Weight: :math:`(out\_features, in\_features)` or :math:`(in\_features)`
+    - Bias: :math:`(out\_features)` or :math:`()`
+    - Output: :math:`(*, out\_features)` or :math:`(*)`, based on the shape of the weight
+""".format(**sparse_support_notes),
+
+)
+
+
+
+
+
+bilinear = _add_docstr(
+
+    torch.bilinear,
+
+    r"""
+bilinear(input1, input2, weight, bias=None) -> Tensor
+
+Applies a bilinear transformation to the incoming data:
+:math:`y = x_1^T A x_2 + b`
+
+Shape:
+
+    - input1: :math:`(N, *, H_{in1})` where :math:`H_{in1}=\text{in1\_features}`
+      and :math:`*` means any number of additional dimensions.
+      All but the last dimension of the inputs should be the same.
+    - input2: :math:`(N, *, H_{in2})` where :math:`H_{in2}=\text{in2\_features}`
+    - weight: :math:`(\text{out\_features}, \text{in1\_features},
+      \text{in2\_features})`
+    - bias: :math:`(\text{out\_features})`
+    - output: :math:`(N, *, H_{out})` where :math:`H_{out}=\text{out\_features}`
+      and all but the last dimension are the same shape as the input.
+""",
+
+)
+
+
+
+
+
+def silu(input: Tensor, inplace: bool = False) -> Tensor:
+
+    
+
+    if has_torch_function_unary(input):
+
+        return handle_torch_function(silu, (input,), input, inplace=inplace)
+
+    if inplace:
+
+        return torch._C._nn.silu_(input)
+
+    return torch._C._nn.silu(input)
+
+
+
+
+
+def mish(input: Tensor, inplace: bool = False) -> Tensor:
+
+    
+
+    if has_torch_function_unary(input):
+
+        return handle_torch_function(mish, (input,), input, inplace=inplace)
+
+    if inplace:
+
+        return torch._C._nn.mish_(input)
+
+    return torch._C._nn.mish(input)
+
+
+
+
+
+def hardswish(input: Tensor, inplace: bool = False) -> Tensor:
+
+    
+
+    if has_torch_function_unary(input):
+
+        return handle_torch_function(hardswish, (input,), input, inplace=inplace)
+
+    if inplace:
+
+        return torch._C._nn.hardswish_(input)
+
+    return torch._C._nn.hardswish(input)
+
+
+
+
+
+def _no_grad_embedding_renorm_(
+
+    weight: Tensor,
+
+    input: Tensor,
+
+    max_norm: float,
+
+    norm_type: float,
+
+) -> tuple[Tensor, Tensor]:
+
+    torch.embedding_renorm_(weight.detach(), input, max_norm, norm_type)
+
+
+
+
+
+def embedding(
+
+    input: Tensor,
+
+    weight: Tensor,
+
+    padding_idx: Optional[int] = None,
+
+    max_norm: Optional[float] = None,
+
+    norm_type: float = 2.0,
+
+    scale_grad_by_freq: bool = False,
+
+    sparse: bool = False,
+
+) -> Tensor:
+
+    
+
+    if has_torch_function_variadic(input, weight):
+
+        return handle_torch_function(
+
+            embedding,
+
+            (input, weight),
+
+            input,
+
+            weight,
+
+            padding_idx=padding_idx,
+
+            max_norm=max_norm,
+
+            norm_type=norm_type,
+
+            scale_grad_by_freq=scale_grad_by_freq,
+
+            sparse=sparse,
+
+        )
+
+    if padding_idx is not None:
+
+        if padding_idx > 0:
+
+            assert padding_idx < weight.size(0), (
+
+                "Padding_idx must be within num_embeddings"
+
+            )
+
+        elif padding_idx < 0:
+
+            assert padding_idx >= -weight.size(0), (
+
+                "Padding_idx must be within num_embeddings"
+
+            )
+
+            padding_idx = weight.size(0) + padding_idx
+
+    else:
+
+        padding_idx = -1
+
+    if max_norm is not None:
+
+                                            
+
+                                                                             
+
+                                                                         
+
+                                     
+
+        input = input.contiguous()
+
+                                                  
+
+                            
+
+                               
+
+                                   
+
+                                                      
+
+        _no_grad_embedding_renorm_(weight, input, max_norm, norm_type)
+
+    return torch.embedding(weight, input, padding_idx, scale_grad_by_freq, sparse)
+
+
+
+
+
+def embedding_bag(
+
+    input: Tensor,
+
+    weight: Tensor,
+
+    offsets: Optional[Tensor] = None,
+
+    max_norm: Optional[float] = None,
+
+    norm_type: float = 2,
+
+    scale_grad_by_freq: bool = False,
+
+    mode: str = "mean",
+
+    sparse: bool = False,
+
+    per_sample_weights: Optional[Tensor] = None,
+
+    include_last_offset: bool = False,
+
+    padding_idx: Optional[int] = None,
+
+) -> Tensor:
+
+    
+
+    if has_torch_function_variadic(input, weight, offsets, per_sample_weights):
+
+        return handle_torch_function(
+
+            embedding_bag,
+
+            (input, weight, offsets, per_sample_weights),
+
+            input,
+
+            weight,
+
+            offsets=offsets,
+
+            max_norm=max_norm,
+
+            norm_type=norm_type,
+
+            scale_grad_by_freq=scale_grad_by_freq,
+
+            mode=mode,
+
+            sparse=sparse,
+
+            per_sample_weights=per_sample_weights,
+
+            include_last_offset=include_last_offset,
+
+            padding_idx=padding_idx,
+
+        )
+
+                                       
+
+                                                  
+
+                                                  
+
+    if weight.dtype == torch.long and input.is_floating_point():
+
+        warnings.warn(
+
+            "Argument order of nn.functional.embedding_bag was changed. "
+
+            "Usage `embedding_bag(weight, input, ...)` is deprecated, "
+
+            "and should now be `embedding_bag(input, weight, ...)`."
+
+        )
+
+        weight, input = input, weight
+
+
+
+    if per_sample_weights is not None and input.size() != per_sample_weights.size():
+
+        raise ValueError(
+
+            f"embedding_bag: If per_sample_weights ({per_sample_weights.shape}) is not None, "
+
+            f"then it must have the same shape as the input ({input.shape})"
+
+        )
+
+
+
+    if not weight.dim() == 2:
+
+        raise ValueError(
+
+            f"weight has to be a 2D Tensor, but got Tensor of dimension {weight.dim()}"
+
+        )
+
+
+
+    if not torch.jit.is_scripting() and input.dim() == 2 and input.is_nested:
+
+        include_last_offset = True
+
+        offsets = input.offsets()
+
+        input = input.values().reshape(-1)
+
+        if per_sample_weights is not None:
+
+            if not per_sample_weights.is_nested:
+
+                raise ValueError(
+
+                    "If input is nested, then per_sample_weights must be nested if specified"
+
+                )
+
+            per_sample_weights = per_sample_weights.values().reshape(-1)
+
+    elif input.dim() == 2:
+
+        if offsets is not None:
+
+            type_str = "<unknown>"
+
+                                                                 
+
+            if not torch.jit.is_scripting():
+
+                type_str = str(type(offsets))
+
+            raise ValueError(
+
+                "if input is 2D, then offsets has to be None"
+
+                ", as input is treated is a mini-batch of"
+
+                " fixed length sequences. However, found "
+
+                f"offsets of type {type_str}"
+
+            )
+
+        offsets = torch.arange(
+
+            0, input.numel(), input.size(1), dtype=input.dtype, device=input.device
+
+        )
+
+
+
+        input = input.reshape(-1)
+
+        if per_sample_weights is not None:
+
+            per_sample_weights = per_sample_weights.reshape(-1)
+
+    elif input.dim() == 1:
+
+        if offsets is None:
+
+            raise ValueError("offsets has to be a 1D Tensor but got None")
+
+        if offsets.dim() != 1:
+
+            raise ValueError("offsets has to be a 1D Tensor")
+
+    else:
+
+        raise ValueError(
+
+            f"input has to be 1D or 2D Tensor, but got Tensor of dimension {input.dim()}"
+
+        )
+
+    if mode == "sum":
+
+        mode_enum = 0
+
+    elif mode == "mean":
+
+        mode_enum = 1
+
+    elif mode == "max":
+
+        mode_enum = 2
+
+
+
+        if scale_grad_by_freq:
+
+            raise ValueError(
+
+                "max mode does not support scaling the gradient by the frequency"
+
+            )
+
+
+
+        if sparse:
+
+            raise ValueError("max mode does not support sparse weights")
+
+
+
+    else:
+
+        raise ValueError("mode has to be one of sum, mean or max")
+
+
+
+    if max_norm is not None:
+
+                            
+
+                               
+
+                                    
+
+                                                      
+
+        _no_grad_embedding_renorm_(weight, input, max_norm, norm_type)
+
+
+
+    if per_sample_weights is not None and mode != "sum":
+
+        raise NotImplementedError(
+
+            "embedding_bag: per_sample_weights was not None. "
+
+            "per_sample_weights is only supported for mode='sum' "
+
+            f"(got mode='{mode}'). Please open a feature request on GitHub."
+
+        )
+
+
+
+    ret, _, _, _ = torch.embedding_bag(
+
+        weight,
+
+        input,
+
+        offsets,
+
+        scale_grad_by_freq,
+
+        mode_enum,
+
+        sparse,
+
+        per_sample_weights,
+
+        include_last_offset,
+
+        padding_idx,
+
+    )
+
+    return ret
+
+
+
+
+
+if embedding_bag.__doc__:
+
+    embedding_bag.__doc__ = embedding_bag.__doc__.format(**reproducibility_notes)
+
+
+
+
+
+def _verify_batch_size(size: list[int]) -> None:
+
+                                                                                 
+
+                                                                                  
+
+                                           
+
+     
+
+                                                                                      
+
+                              
+
+                                  
+
+     
+
+                                              
+
+    size_prods = size[0]
+
+    for i in range(len(size) - 2):
+
+        size_prods *= size[i + 2]
+
+    if size_prods == 1:
+
+        raise ValueError(
+
+            f"Expected more than 1 value per channel when training, got input size {size}"
+
+        )
+
+
+
+
+
+def batch_norm(
+
+    input: Tensor,
+
+    running_mean: Optional[Tensor],
+
+    running_var: Optional[Tensor],
+
+    weight: Optional[Tensor] = None,
+
+    bias: Optional[Tensor] = None,
+
+    training: bool = False,
+
+    momentum: float = 0.1,
+
+    eps: float = 1e-5,
+
+) -> Tensor:
+
+    
+
+    if has_torch_function_variadic(input, running_mean, running_var, weight, bias):
+
+        return handle_torch_function(
+
+            batch_norm,
+
+            (input, running_mean, running_var, weight, bias),
+
+            input,
+
+            running_mean,
+
+            running_var,
+
+            weight=weight,
+
+            bias=bias,
+
+            training=training,
+
+            momentum=momentum,
+
+            eps=eps,
+
+        )
+
+    if training:
+
+        _verify_batch_size(input.size())
+
+
+
+    return torch.batch_norm(
+
+        input,
+
+        weight,
+
+        bias,
+
+        running_mean,
+
+        running_var,
+
+        training,
+
+        momentum,
+
+        eps,
+
+        torch.backends.cudnn.enabled,
+
+    )
+
+
+
+
+
+def _verify_spatial_size(size: list[int]) -> None:
+
+                                                                             
+
+    size_prods = 1
+
+    for i in range(2, len(size)):
+
+        size_prods *= size[i]
+
+    if size_prods == 1:
+
+        raise ValueError(
+
+            f"Expected more than 1 spatial element when training, got input size {size}"
+
+        )
+
+
+
+
+
+def instance_norm(
+
+    input: Tensor,
+
+    running_mean: Optional[Tensor] = None,
+
+    running_var: Optional[Tensor] = None,
+
+    weight: Optional[Tensor] = None,
+
+    bias: Optional[Tensor] = None,
+
+    use_input_stats: bool = True,
+
+    momentum: float = 0.1,
+
+    eps: float = 1e-5,
+
+) -> Tensor:
+
+    
+
+    if has_torch_function_variadic(input, running_mean, running_var, weight, bias):
+
+        return handle_torch_function(
+
+            instance_norm,
+
+            (input, running_mean, running_var, weight, bias),
+
+            input,
+
+            running_mean=running_mean,
+
+            running_var=running_var,
+
+            weight=weight,
+
+            bias=bias,
+
+            use_input_stats=use_input_stats,
+
+            momentum=momentum,
+
+            eps=eps,
+
+        )
+
+    if use_input_stats:
+
+        _verify_spatial_size(input.size())
+
+    return torch.instance_norm(
+
+        input,
+
+        weight,
+
+        bias,
+
+        running_mean,
+
+        running_var,
+
+        use_input_stats,
+
+        momentum,
+
+        eps,
+
+        torch.backends.cudnn.enabled,
+
+    )
+
+
+
+
+
+def layer_norm(
+
+    input: Tensor,
+
+    normalized_shape: list[int],
+
+    weight: Optional[Tensor] = None,
+
+    bias: Optional[Tensor] = None,
+
+    eps: float = 1e-5,
+
+) -> Tensor:
+
+    
+
+    if has_torch_function_variadic(input, weight, bias):
+
+        return handle_torch_function(
+
+            layer_norm,
+
+            (input, weight, bias),
+
+            input,
+
+            normalized_shape,
+
+            weight=weight,
+
+            bias=bias,
+
+            eps=eps,
+
+        )
+
+    return torch.layer_norm(
+
+        input, normalized_shape, weight, bias, eps, torch.backends.cudnn.enabled
+
+    )
+
+
+
+
+
+def rms_norm(
+
+    input: Tensor,
+
+    normalized_shape: list[int],
+
+    weight: Optional[Tensor] = None,
+
+    eps: Optional[float] = None,
+
+) -> Tensor:
+
+    
+
+    if has_torch_function_variadic(input, weight):
+
+        return handle_torch_function(
+
+            rms_norm, (input, weight), input, normalized_shape, weight=weight, eps=eps
+
+        )
+
+    return torch.rms_norm(input, normalized_shape, weight, eps)
+
+
+
+
+
+def group_norm(
+
+    input: Tensor,
+
+    num_groups: int,
+
+    weight: Optional[Tensor] = None,
+
+    bias: Optional[Tensor] = None,
+
+    eps: float = 1e-5,
+
+) -> Tensor:
+
+    
+
+    if has_torch_function_variadic(input, weight, bias):
+
+        return handle_torch_function(
+
+            group_norm,
+
+            (
+
+                input,
+
+                weight,
+
+                bias,
+
+            ),
+
+            input,
+
+            num_groups,
+
+            weight=weight,
+
+            bias=bias,
+
+            eps=eps,
+
+        )
+
+    if input.dim() < 2:
+
+        raise RuntimeError(
+
+            f"Expected at least 2 dimensions for input tensor but received {input.dim()}"
+
+        )
+
+    _verify_batch_size(
+
+        [input.size(0) * input.size(1) // num_groups, num_groups]
+
+        + list(input.size()[2:])
+
+    )
+
+    return torch.group_norm(
+
+        input, num_groups, weight, bias, eps, torch.backends.cudnn.enabled
+
+    )
+
+
+
+
+
+def local_response_norm(
+
+    input: Tensor,
+
+    size: int,
+
+    alpha: float = 1e-4,
+
+    beta: float = 0.75,
+
+    k: float = 1.0,
+
+) -> Tensor:
+
+    
+
+    if has_torch_function_unary(input):
+
+        return handle_torch_function(
+
+            local_response_norm, (input,), input, size, alpha=alpha, beta=beta, k=k
+
+        )
+
+    dim = input.dim()
+
+    if dim < 3:
+
+        raise ValueError(
+
+            f"Expected 3D or higher dimensionality                          input (got {dim} dimensions)"
+
+        )
+
+
+
+    if input.numel() == 0:
+
+        return input
+
+
+
+    div = input.mul(input)
+
+    if dim == 3:
+
+        div = div.unsqueeze(1)
+
+        div = pad(div, (0, 0, size // 2, (size - 1) // 2))
+
+        div = avg_pool2d(div, (size, 1), stride=1).squeeze(1)
+
+    else:
+
+        sizes = input.size()
+
+        div = div.view(sizes[0], 1, sizes[1], sizes[2], -1)
+
+        div = pad(div, (0, 0, 0, 0, size // 2, (size - 1) // 2))
+
+        div = avg_pool3d(div, (size, 1, 1), stride=1).squeeze(1)
+
+        div = div.view(sizes)
+
+    div = div.mul(alpha).add(k).pow(beta)
+
+    return input / div
+
+
+
+
+
+      
+
+
+
+
+
+def ctc_loss(
+
+    log_probs: Tensor,
+
+    targets: Tensor,
+
+    input_lengths: Tensor,
+
+    target_lengths: Tensor,
+
+    blank: int = 0,
+
+    reduction: str = "mean",
+
+    zero_infinity: bool = False,
+
+) -> Tensor:
+
+    
+
+    if has_torch_function_variadic(log_probs, targets, input_lengths, target_lengths):
+
+        return handle_torch_function(
+
+            ctc_loss,
+
+            (log_probs, targets, input_lengths, target_lengths),
+
+            log_probs,
+
+            targets,
+
+            input_lengths,
+
+            target_lengths,
+
+            blank=blank,
+
+            reduction=reduction,
+
+            zero_infinity=zero_infinity,
+
+        )
+
+    return torch.ctc_loss(
+
+        log_probs,
+
+        targets,
+
+        input_lengths,
+
+        target_lengths,
+
+        blank,
+
+        _Reduction.get_enum(reduction),
+
+        zero_infinity,
+
+    )
+
+
+
+
+
+if ctc_loss.__doc__:
+
+    ctc_loss.__doc__ = ctc_loss.__doc__.format(**reproducibility_notes)
+
+
+
+
+
+def nll_loss(
+
+    input: Tensor,
+
+    target: Tensor,
+
+    weight: Optional[Tensor] = None,
+
+    size_average: Optional[bool] = None,
+
+    ignore_index: int = -100,
+
+    reduce: Optional[bool] = None,
+
+    reduction: str = "mean",
+
+) -> Tensor:
+
+    
+
+    if has_torch_function_variadic(input, target, weight):
+
+        return handle_torch_function(
+
+            nll_loss,
+
+            (input, target, weight),
+
+            input,
+
+            target,
+
+            weight=weight,
+
+            size_average=size_average,
+
+            ignore_index=ignore_index,
+
+            reduce=reduce,
+
+            reduction=reduction,
+
+        )
+
+    if size_average is not None or reduce is not None:
+
+        reduction = _Reduction.legacy_get_string(size_average, reduce)
+
+    return torch._C._nn.nll_loss_nd(
+
+        input, target, weight, _Reduction.get_enum(reduction), ignore_index
+
+    )
+
+
+
+
+
+def poisson_nll_loss(
+
+    input: Tensor,
+
+    target: Tensor,
+
+    log_input: bool = True,
+
+    full: bool = False,
+
+    size_average: Optional[bool] = None,
+
+    eps: float = 1e-8,
+
+    reduce: Optional[bool] = None,
+
+    reduction: str = "mean",
+
+) -> Tensor:
+
+    
+
+    if has_torch_function_variadic(input, target):
+
+        return handle_torch_function(
+
+            poisson_nll_loss,
+
+            (input, target),
+
+            input,
+
+            target,
+
+            log_input=log_input,
+
+            full=full,
+
+            size_average=size_average,
+
+            eps=eps,
+
+            reduce=reduce,
+
+            reduction=reduction,
+
+        )
+
+    if size_average is not None or reduce is not None:
+
+        reduction = _Reduction.legacy_get_string(size_average, reduce)
+
+    if reduction != "none" and reduction != "mean" and reduction != "sum":
+
+        ret = input
+
+        raise ValueError(reduction + " is not a valid value for reduction")
+
+
+
+    ret = torch.poisson_nll_loss(
+
+        input, target, log_input, full, eps, _Reduction.get_enum(reduction)
+
+    )
+
+    return ret
+
+
+
+
+
+def gaussian_nll_loss(
+
+    input: Tensor,
+
+    target: Tensor,
+
+    var: Union[Tensor, float],
+
+    full: bool = False,
+
+    eps: float = 1e-6,
+
+    reduction: str = "mean",
+
+) -> Tensor:
+
+    
+
+    if has_torch_function_variadic(input, target, var):
+
+        return handle_torch_function(
+
+            gaussian_nll_loss,
+
+            (input, target, var),
+
+            input,
+
+            target,
+
+            var,
+
+            full=full,
+
+            eps=eps,
+
+            reduction=reduction,
+
+        )
+
+
+
+                                         
+
+    if isinstance(var, float):
+
+        if var < 0:
+
+            raise ValueError("var has negative entry/entries")
+
+        var = var * torch.ones_like(input)
+
+    elif torch.any(var < 0):
+
+        raise ValueError("var has negative entry/entries")
+
+
+
+                    
+
+                                                                                              
+
+                
+
+    if var.size() != input.size():
+
+                                                                                                                   
+
+                                                          
+
+                                                         
+
+                                                                              
+
+        if input.size()[:-1] == var.size():
+
+            var = torch.unsqueeze(var, -1)
+
+
+
+                                                                                                                
+
+                                            
+
+                                                             
+
+        elif (
+
+            input.size()[:-1] == var.size()[:-1] and var.size(-1) == 1
+
+        ):                        
+
+            pass
+
+
+
+                                                                       
+
+        else:
+
+            raise ValueError("var is of incorrect size")
+
+
+
+                                      
+
+    if reduction != "none" and reduction != "mean" and reduction != "sum":
+
+        raise ValueError(reduction + " is not valid")
+
+
+
+                         
+
+    var = var.clone()
+
+    with torch.no_grad():
+
+        var.clamp_(min=eps)
+
+
+
+                        
+
+    loss = 0.5 * (torch.log(var) + (input - target) ** 2 / var)
+
+    if full:
+
+        loss += 0.5 * math.log(2 * math.pi)
+
+
+
+    if reduction == "mean":
+
+        return loss.mean()
+
+    elif reduction == "sum":
+
+        return loss.sum()
+
+    else:
+
+        return loss
+
+
+
+
+
+def kl_div(
+
+    input: Tensor,
+
+    target: Tensor,
+
+    size_average: Optional[bool] = None,
+
+    reduce: Optional[bool] = None,
+
+    reduction: str = "mean",
+
+    log_target: bool = False,
+
+) -> Tensor:
+
+    
+
+    if has_torch_function_variadic(input, target):
+
+        return handle_torch_function(
+
+            kl_div,
+
+            (input, target),
+
+            input,
+
+            target,
+
+            size_average=size_average,
+
+            reduce=reduce,
+
+            reduction=reduction,
+
+            log_target=log_target,
+
+        )
+
+    if size_average is not None or reduce is not None:
+
+        reduction_enum = _Reduction.legacy_get_enum(size_average, reduce)
+
+    else:
+
+        if reduction == "mean":
+
+            warnings.warn(
+
+                "reduction: 'mean' divides the total loss by both the batch size and the support size."
+
+                "'batchmean' divides only by the batch size, and aligns with the KL div math definition."
+
+                "'mean' will be changed to behave the same as 'batchmean' in the next major release."
+
+            )
+
+
+
+                                    
+
+        if reduction == "batchmean":
+
+            reduction_enum = _Reduction.get_enum("sum")
+
+        else:
+
+            reduction_enum = _Reduction.get_enum(reduction)
+
+
+
+    reduced = torch.kl_div(input, target, reduction_enum, log_target=log_target)
+
+
+
+    if reduction == "batchmean" and input.dim() != 0:
+
+        reduced = reduced / input.size()[0]
+
+
+
+    return reduced
+
+
+
+
+
+def cross_entropy(
+
+    input: Tensor,
+
+    target: Tensor,
+
+    weight: Optional[Tensor] = None,
+
+    size_average: Optional[bool] = None,
+
+    ignore_index: int = -100,
+
+    reduce: Optional[bool] = None,
+
+    reduction: str = "mean",
+
+    label_smoothing: float = 0.0,
+
+) -> Tensor:
+
+    
+
+    if has_torch_function_variadic(input, target, weight):
+
+        return handle_torch_function(
+
+            cross_entropy,
+
+            (input, target, weight),
+
+            input,
+
+            target,
+
+            weight=weight,
+
+            size_average=size_average,
+
+            ignore_index=ignore_index,
+
+            reduce=reduce,
+
+            reduction=reduction,
+
+            label_smoothing=label_smoothing,
+
+        )
+
+    if size_average is not None or reduce is not None:
+
+        reduction = _Reduction.legacy_get_string(size_average, reduce)
+
+    return torch._C._nn.cross_entropy_loss(
+
+        input,
+
+        target,
+
+        weight,
+
+        _Reduction.get_enum(reduction),
+
+        ignore_index,
+
+        label_smoothing,
+
+    )
+
+
+
+
+
+def binary_cross_entropy(
+
+    input: Tensor,
+
+    target: Tensor,
+
+    weight: Optional[Tensor] = None,
+
+    size_average: Optional[bool] = None,
+
+    reduce: Optional[bool] = None,
+
+    reduction: str = "mean",
+
+) -> Tensor:
+
+    
+
+    if has_torch_function_variadic(input, target, weight):
+
+        return handle_torch_function(
+
+            binary_cross_entropy,
+
+            (input, target, weight),
+
+            input,
+
+            target,
+
+            weight=weight,
+
+            size_average=size_average,
+
+            reduce=reduce,
+
+            reduction=reduction,
+
+        )
+
+    if size_average is not None or reduce is not None:
+
+        reduction_enum = _Reduction.legacy_get_enum(size_average, reduce)
+
+    else:
+
+        reduction_enum = _Reduction.get_enum(reduction)
+
+    if target.size() != input.size():
+
+        raise ValueError(
+
+            f"Using a target size ({target.size()}) that is different to the input size ({input.size()}) is deprecated. "
+
+            "Please ensure they have the same size."
+
+        )
+
+
+
+    if weight is not None:
+
+        new_size = _infer_size(target.size(), weight.size())
+
+        weight = weight.expand(new_size)
+
+
+
+    return torch._C._nn.binary_cross_entropy(input, target, weight, reduction_enum)
+
+
+
+
+
+def binary_cross_entropy_with_logits(
+
+    input: Tensor,
+
+    target: Tensor,
+
+    weight: Optional[Tensor] = None,
+
+    size_average: Optional[bool] = None,
+
+    reduce: Optional[bool] = None,
+
+    reduction: str = "mean",
+
+    pos_weight: Optional[Tensor] = None,
+
+) -> Tensor:
+
+    
+
+    if has_torch_function_variadic(input, target, weight, pos_weight):
+
+        return handle_torch_function(
+
+            binary_cross_entropy_with_logits,
+
+            (input, target, weight, pos_weight),
+
+            input,
+
+            target,
+
+            weight=weight,
+
+            size_average=size_average,
+
+            reduce=reduce,
+
+            reduction=reduction,
+
+            pos_weight=pos_weight,
+
+        )
+
+    if size_average is not None or reduce is not None:
+
+        reduction_enum = _Reduction.legacy_get_enum(size_average, reduce)
+
+    else:
+
+        reduction_enum = _Reduction.get_enum(reduction)
+
+
+
+    if not (target.size() == input.size()):
+
+        raise ValueError(
+
+            f"Target size ({target.size()}) must be the same as input size ({input.size()})"
+
+        )
+
+
+
+    return torch.binary_cross_entropy_with_logits(
+
+        input, target, weight, pos_weight, reduction_enum
+
+    )
+
+
+
+
+
+def smooth_l1_loss(
+
+    input: Tensor,
+
+    target: Tensor,
+
+    size_average: Optional[bool] = None,
+
+    reduce: Optional[bool] = None,
+
+    reduction: str = "mean",
+
+    beta: float = 1.0,
+
+) -> Tensor:
+
+    
+
+    if has_torch_function_variadic(input, target):
+
+        return handle_torch_function(
+
+            smooth_l1_loss,
+
+            (input, target),
+
+            input,
+
+            target,
+
+            size_average=size_average,
+
+            reduce=reduce,
+
+            reduction=reduction,
+
+            beta=beta,
+
+        )
+
+    if not (target.size() == input.size()):
+
+        warnings.warn(
+
+            f"Using a target size ({target.size()}) that is different to the input size ({input.size()}). "
+
+            "This will likely lead to incorrect results due to broadcasting. "
+
+            "Please ensure they have the same size.",
+
+            stacklevel=2,
+
+        )
+
+    if size_average is not None or reduce is not None:
+
+        reduction = _Reduction.legacy_get_string(size_average, reduce)
+
+
+
+    expanded_input, expanded_target = torch.broadcast_tensors(input, target)
+
+
+
+    if beta == 0.0:
+
+        return torch._C._nn.l1_loss(
+
+            expanded_input, expanded_target, _Reduction.get_enum(reduction)
+
+        )
+
+    else:
+
+        return torch._C._nn.smooth_l1_loss(
+
+            expanded_input, expanded_target, _Reduction.get_enum(reduction), beta
+
+        )
+
+
+
+
+
+def huber_loss(
+
+    input: Tensor,
+
+    target: Tensor,
+
+    reduction: str = "mean",
+
+    delta: float = 1.0,
+
+    weight: Optional[Tensor] = None,
+
+) -> Tensor:
+
+    
+
+    if has_torch_function_variadic(input, target, weight):
+
+        return handle_torch_function(
+
+            huber_loss,
+
+            (input, target, weight),
+
+            input,
+
+            target,
+
+            reduction=reduction,
+
+            delta=delta,
+
+            weight=weight,
+
+        )
+
+
+
+    if not (target.size() == input.size()):
+
+        warnings.warn(
+
+            f"Using a target size ({target.size()}) that is different to the input size ({input.size()}). "
+
+            "This will likely lead to incorrect results due to broadcasting. "
+
+            "Please ensure they have the same size.",
+
+            stacklevel=2,
+
+        )
+
+
+
+    expanded_input, expanded_target = torch.broadcast_tensors(input, target)
+
+
+
+    if weight is None:
+
+                                                               
+
+        return torch._C._nn.huber_loss(
+
+            expanded_input, expanded_target, _Reduction.get_enum(reduction), delta
+
+        )
+
+    else:
+
+        if weight.size() != input.size():
+
+            raise ValueError("Weights and input must have the same size.")
+
+
+
+                                             
+
+        unweighted_loss = torch._C._nn.huber_loss(
+
+            expanded_input, expanded_target, _Reduction.get_enum("none"), delta
+
+        )
+
+
+
+                                             
+
+        weighted_loss = unweighted_loss * weight
+
+
+
+        if reduction == "none":
+
+            return weighted_loss
+
+        elif reduction == "sum":
+
+            return torch.sum(weighted_loss)
+
+        elif reduction == "mean":
+
+            return weighted_loss.mean()
+
+        else:
+
+            raise ValueError(
+
+                f"Invalid reduction mode: {reduction}. Expected one of 'none', 'mean', 'sum'."
+
+            )
+
+
+
+
+
+def l1_loss(
+
+    input: Tensor,
+
+    target: Tensor,
+
+    size_average: Optional[bool] = None,
+
+    reduce: Optional[bool] = None,
+
+    reduction: str = "mean",
+
+    weight: Optional[Tensor] = None,
+
+) -> Tensor:                   
+
+    
+
+    if has_torch_function_variadic(input, target):
+
+        return handle_torch_function(
+
+            l1_loss,
+
+            (input, target, weight),
+
+            input,
+
+            target,
+
+            size_average=size_average,
+
+            reduce=reduce,
+
+            reduction=reduction,
+
+        )
+
+    if not (target.size() == input.size()):
+
+        warnings.warn(
+
+            f"Using a target size ({target.size()}) that is different to the input size ({input.size()}). "
+
+            "This will likely lead to incorrect results due to broadcasting. "
+
+            "Please ensure they have the same size.",
+
+            stacklevel=2,
+
+        )
+
+    if size_average is not None or reduce is not None:
+
+        reduction = _Reduction.legacy_get_string(size_average, reduce)
+
+
+
+    expanded_input, expanded_target = torch.broadcast_tensors(input, target)
+
+
+
+    if weight is not None:
+
+        if weight.size() != input.size():
+
+            raise ValueError("Weights and input must have the same size.")
+
+
+
+        absolute_errors = torch.abs(expanded_input - expanded_target)
+
+        weighted_absolute_errors = absolute_errors * weight
+
+
+
+        if reduction == "none":
+
+            return weighted_absolute_errors
+
+        elif reduction == "sum":
+
+            return torch.sum(weighted_absolute_errors)
+
+        elif reduction == "mean":
+
+            return torch.sum(weighted_absolute_errors) / torch.sum(weight)
+
+        else:
+
+            raise ValueError(
+
+                f"Invalid reduction mode: {reduction}. Expected one of 'none', 'mean', 'sum'."
+
+            )
+
+    else:
+
+        return torch._C._nn.l1_loss(
+
+            expanded_input, expanded_target, _Reduction.get_enum(reduction)
+
+        )
+
+
+
+
+
+def mse_loss(
+
+    input: Tensor,
+
+    target: Tensor,
+
+    size_average: Optional[bool] = None,
+
+    reduce: Optional[bool] = None,
+
+    reduction: str = "mean",
+
+    weight: Optional[Tensor] = None,
+
+) -> Tensor:
+
+    
+
+    if has_torch_function_variadic(input, target, weight):
+
+        return handle_torch_function(
+
+            mse_loss,
+
+            (input, target, weight),
+
+            input,
+
+            target,
+
+            size_average=size_average,
+
+            reduce=reduce,
+
+            reduction=reduction,
+
+            weight=weight,
+
+        )
+
+
+
+    if not (target.size() == input.size()):
+
+        warnings.warn(
+
+            f"Using a target size ({target.size()}) that is different to the input size ({input.size()}). "
+
+            "This will likely lead to incorrect results due to broadcasting. "
+
+            "Please ensure they have the same size.",
+
+            stacklevel=2,
+
+        )
+
+
+
+    if size_average is not None or reduce is not None:
+
+        reduction = _Reduction.legacy_get_string(size_average, reduce)
+
+
+
+    expanded_input, expanded_target = torch.broadcast_tensors(input, target)
+
+
+
+    if weight is not None:
+
+        if weight.size() != input.size():
+
+            raise ValueError("Weights and input must have the same size.")
+
+
+
+                                            
+
+        squared_errors = torch.pow(expanded_input - expanded_target, 2)
+
+        weighted_squared_errors = squared_errors * weight
+
+
+
+        if reduction == "none":
+
+            return weighted_squared_errors
+
+        elif reduction == "sum":
+
+            return torch.sum(weighted_squared_errors)
+
+        elif reduction == "mean":
+
+            return torch.sum(weighted_squared_errors) / torch.sum(weight)
+
+        else:
+
+            raise ValueError(
+
+                f"Invalid reduction mode: {reduction}. Expected one of 'none', 'mean', 'sum'."
+
+            )
+
+    else:
+
+        return torch._C._nn.mse_loss(
+
+            expanded_input, expanded_target, _Reduction.get_enum(reduction)
+
+        )
+
+
+
+
+
+def margin_ranking_loss(
+
+    input1: Tensor,
+
+    input2: Tensor,
+
+    target: Tensor,
+
+    margin: float = 0,
+
+    size_average: Optional[bool] = None,
+
+    reduce: Optional[bool] = None,
+
+    reduction: str = "mean",
+
+) -> Tensor:                   
+
+    
+
+    if has_torch_function_variadic(input1, input2, target):
+
+        return handle_torch_function(
+
+            margin_ranking_loss,
+
+            (input1, input2, target),
+
+            input1,
+
+            input2,
+
+            target,
+
+            margin=margin,
+
+            size_average=size_average,
+
+            reduce=reduce,
+
+            reduction=reduction,
+
+        )
+
+    if size_average is not None or reduce is not None:
+
+        reduction_enum = _Reduction.legacy_get_enum(size_average, reduce)
+
+    else:
+
+        reduction_enum = _Reduction.get_enum(reduction)
+
+    if input1.dim() != input2.dim() or input1.dim() != target.dim():
+
+        raise RuntimeError(
+
+            f"margin_ranking_loss : All input tensors should have same dimension but got sizes: "
+
+            f"input1: {input1.size()}, input2: {input2.size()}, target: {target.size()} "
+
+        )
+
+    return torch.margin_ranking_loss(input1, input2, target, margin, reduction_enum)
+
+
+
+
+
+def hinge_embedding_loss(
+
+    input: Tensor,
+
+    target: Tensor,
+
+    margin: float = 1.0,
+
+    size_average: Optional[bool] = None,
+
+    reduce: Optional[bool] = None,
+
+    reduction: str = "mean",
+
+) -> Tensor:                   
+
+    
+
+    if has_torch_function_variadic(input, target):
+
+        return handle_torch_function(
+
+            hinge_embedding_loss,
+
+            (input, target),
+
+            input,
+
+            target,
+
+            margin=margin,
+
+            size_average=size_average,
+
+            reduce=reduce,
+
+            reduction=reduction,
+
+        )
+
+    if size_average is not None or reduce is not None:
+
+        reduction_enum = _Reduction.legacy_get_enum(size_average, reduce)
+
+    else:
+
+        reduction_enum = _Reduction.get_enum(reduction)
+
+    return torch.hinge_embedding_loss(input, target, margin, reduction_enum)
+
+
+
+
+
+def multilabel_margin_loss(
+
+    input: Tensor,
+
+    target: Tensor,
+
+    size_average: Optional[bool] = None,
+
+    reduce: Optional[bool] = None,
+
+    reduction: str = "mean",
+
+) -> Tensor:                   
+
+    
+
+    if has_torch_function_variadic(input, target):
+
+        return handle_torch_function(
+
+            multilabel_margin_loss,
+
+            (input, target),
+
+            input,
+
+            target,
+
+            size_average=size_average,
+
+            reduce=reduce,
+
+            reduction=reduction,
+
+        )
+
+    if size_average is not None or reduce is not None:
+
+        reduction_enum = _Reduction.legacy_get_enum(size_average, reduce)
+
+    else:
+
+        reduction_enum = _Reduction.get_enum(reduction)
+
+    return torch._C._nn.multilabel_margin_loss(input, target, reduction_enum)
+
+
+
+
+
+def soft_margin_loss(
+
+    input: Tensor,
+
+    target: Tensor,
+
+    size_average: Optional[bool] = None,
+
+    reduce: Optional[bool] = None,
+
+    reduction: str = "mean",
+
+) -> Tensor:                   
+
+    
+
+    if has_torch_function_variadic(input, target):
+
+        return handle_torch_function(
+
+            soft_margin_loss,
+
+            (input, target),
+
+            input,
+
+            target,
+
+            size_average=size_average,
+
+            reduce=reduce,
+
+            reduction=reduction,
+
+        )
+
+    if size_average is not None or reduce is not None:
+
+        reduction_enum = _Reduction.legacy_get_enum(size_average, reduce)
+
+    else:
+
+        reduction_enum = _Reduction.get_enum(reduction)
+
+    return torch._C._nn.soft_margin_loss(input, target, reduction_enum)
+
+
+
+
+
+def multilabel_soft_margin_loss(
+
+    input: Tensor,
+
+    target: Tensor,
+
+    weight: Optional[Tensor] = None,
+
+    size_average: Optional[bool] = None,
+
+    reduce: Optional[bool] = None,
+
+    reduction: str = "mean",
+
+) -> Tensor:                   
+
+    
+
+    if has_torch_function_variadic(input, target, weight):
+
+        return handle_torch_function(
+
+            multilabel_soft_margin_loss,
+
+            (input, target, weight),
+
+            input,
+
+            target,
+
+            weight=weight,
+
+            size_average=size_average,
+
+            reduce=reduce,
+
+            reduction=reduction,
+
+        )
+
+    if size_average is not None or reduce is not None:
+
+        reduction = _Reduction.legacy_get_string(size_average, reduce)
+
+
+
+    loss = -(target * logsigmoid(input) + (1 - target) * logsigmoid(-input))
+
+
+
+    if weight is not None:
+
+        loss = loss * weight
+
+
+
+    class_dim = input.dim() - 1
+
+    C = input.size(class_dim)
+
+    loss = loss.sum(dim=class_dim) / C                             
+
+
+
+    if reduction == "none":
+
+        ret = loss
+
+    elif reduction == "mean":
+
+        ret = loss.mean()
+
+    elif reduction == "sum":
+
+        ret = loss.sum()
+
+    else:
+
+        ret = input
+
+        raise ValueError(reduction + " is not valid")
+
+    return ret
+
+
+
+
+
+def cosine_embedding_loss(
+
+    input1: Tensor,
+
+    input2: Tensor,
+
+    target: Tensor,
+
+    margin: float = 0,
+
+    size_average: Optional[bool] = None,
+
+    reduce: Optional[bool] = None,
+
+    reduction: str = "mean",
+
+) -> Tensor:                   
+
+    
+
+    if has_torch_function_variadic(input1, input2, target):
+
+        return handle_torch_function(
+
+            cosine_embedding_loss,
+
+            (input1, input2, target),
+
+            input1,
+
+            input2,
+
+            target,
+
+            margin=margin,
+
+            size_average=size_average,
+
+            reduce=reduce,
+
+            reduction=reduction,
+
+        )
+
+    if size_average is not None or reduce is not None:
+
+        reduction_enum = _Reduction.legacy_get_enum(size_average, reduce)
+
+    else:
+
+        reduction_enum = _Reduction.get_enum(reduction)
+
+    return torch.cosine_embedding_loss(input1, input2, target, margin, reduction_enum)
+
+
+
+
+
+def multi_margin_loss(
+
+    input: Tensor,
+
+    target: Tensor,
+
+    p: int = 1,
+
+    margin: float = 1.0,
+
+    weight: Optional[Tensor] = None,
+
+    size_average: Optional[bool] = None,
+
+    reduce: Optional[bool] = None,
+
+    reduction: str = "mean",
+
+) -> Tensor:                   
+
+    
+
+    if has_torch_function_variadic(input, target, weight):
+
+        return handle_torch_function(
+
+            multi_margin_loss,
+
+            (input, target, weight),
+
+            input,
+
+            target,
+
+            p=p,
+
+            margin=margin,
+
+            weight=weight,
+
+            size_average=size_average,
+
+            reduce=reduce,
+
+            reduction=reduction,
+
+        )
+
+    if size_average is not None or reduce is not None:
+
+        reduction_enum = _Reduction.legacy_get_enum(size_average, reduce)
+
+    else:
+
+        reduction_enum = _Reduction.get_enum(reduction)
+
+    if p != 1 and p != 2:
+
+        raise ValueError("only p == 1 and p == 2 supported")
+
+    if weight is not None:
+
+        if weight.dim() != 1:
+
+            raise ValueError("weight must be one-dimensional")
+
+
+
+    return torch._C._nn.multi_margin_loss(
+
+        input, target, p, margin, weight, reduction_enum
+
+    )
+
+
+
+
+
+pixel_shuffle = _add_docstr(
+
+    torch.pixel_shuffle,
+
+    r"""
+pixel_shuffle(input, upscale_factor) -> Tensor
+
+Rearranges elements in a tensor of shape :math:`(*, C \times r^2, H, W)` to a
+tensor of shape :math:`(*, C, H \times r, W \times r)`, where r is the :attr:`upscale_factor`.
+
+See :class:`~torch.nn.PixelShuffle` for details.
+
+Args:
+    input (Tensor): the input tensor
+    upscale_factor (int): factor to increase spatial resolution by
+
+Examples::
+
+    >>> input = torch.randn(1, 9, 4, 4)
+    >>> output = torch.nn.functional.pixel_shuffle(input, 3)
+    >>> print(output.size())
+    torch.Size([1, 1, 12, 12])
+""",
+
+)
+
+
+
+pixel_unshuffle = _add_docstr(
+
+    torch.pixel_unshuffle,
+
+    r"""
+pixel_unshuffle(input, downscale_factor) -> Tensor
+
+Reverses the :class:`~torch.nn.PixelShuffle` operation by rearranging elements in a
+tensor of shape :math:`(*, C, H \times r, W \times r)` to a tensor of shape
+:math:`(*, C \times r^2, H, W)`, where r is the :attr:`downscale_factor`.
+
+See :class:`~torch.nn.PixelUnshuffle` for details.
+
+Args:
+    input (Tensor): the input tensor
+    downscale_factor (int): factor to increase spatial resolution by
+
+Examples::
+
+    >>> input = torch.randn(1, 1, 12, 12)
+    >>> output = torch.nn.functional.pixel_unshuffle(input, 3)
+    >>> print(output.size())
+    torch.Size([1, 9, 4, 4])
+""",
+
+)
+
+
+
+channel_shuffle = _add_docstr(
+
+    torch.channel_shuffle,
+
+    r"""
+channel_shuffle(input, groups) -> Tensor
+
+Divide the channels in a tensor of shape :math:`(*, C , H, W)`
+into g groups and rearrange them as :math:`(*, C \frac g, g, H, W)`,
+while keeping the original tensor shape.
+
+See :class:`~torch.nn.ChannelShuffle` for details.
+
+Args:
+    input (Tensor): the input tensor
+    groups (int): number of groups to divide channels in and rearrange.
+
+Examples::
+
+    >>> input = torch.randn(1, 4, 2, 2)
+    >>> print(input)
+    [[[[1, 2],
+       [3, 4]],
+      [[5, 6],
+       [7, 8]],
+      [[9, 10],
+       [11, 12]],
+      [[13, 14],
+       [15, 16]],
+     ]]
+    >>> output = torch.nn.functional.channel_shuffle(input, 2)
+    >>> print(output)
+    [[[[1, 2],
+       [3, 4]],
+      [[9, 10],
+       [11, 12]],
+      [[5, 6],
+       [7, 8]],
+      [[13, 14],
+       [15, 16]],
+     ]]
+""",
+
+)
+
+
+
+native_channel_shuffle = _add_docstr(
+
+    torch.native_channel_shuffle,
+
+    r"""
+native_channel_shuffle(input, groups) -> Tensor
+
+Native kernel level implementation of the `channel_shuffle`.
+This function might become private in future releases, use with caution.
+
+Divide the channels in a tensor of shape :math:`(*, C , H, W)`
+into g groups and rearrange them as :math:`(*, C \frac g, g, H, W)`,
+while keeping the original tensor shape.
+
+See :class:`~torch.nn.ChannelShuffle` for details.
+
+Args:
+    input (Tensor): the input tensor
+    groups (int): number of groups to divide channels in and rearrange.
+
+Examples::
+
+    >>> input = torch.randn(1, 4, 2, 2)
+    >>> print(input)
+    [[[[1, 2],
+       [3, 4]],
+      [[5, 6],
+       [7, 8]],
+      [[9, 10],
+       [11, 12]],
+      [[13, 14],
+       [15, 16]],
+     ]]
+    >>> output = torch.nn.functional.native_channel_shuffle(input, 2)
+    >>> print(output)
+    [[[[1, 2],
+       [3, 4]],
+      [[9, 10],
+       [11, 12]],
+      [[5, 6],
+       [7, 8]],
+      [[13, 14],
+       [15, 16]],
+     ]]
+""",
+
+)
+
+
+
+
+
+@_overload
+
+def upsample(              
+
+    input: Tensor,
+
+    size: Optional[int] = None,
+
+    scale_factor: Optional[float] = None,
+
+    mode: str = "nearest",
+
+    align_corners: Optional[bool] = None,
+
+) -> Tensor:              
+
+    pass
+
+
+
+
+
+@_overload
+
+def upsample(              
+
+    input: Tensor,
+
+    size: Optional[list[int]] = None,
+
+    scale_factor: Optional[float] = None,
+
+    mode: str = "nearest",
+
+    align_corners: Optional[bool] = None,
+
+) -> Tensor:              
+
+    pass
+
+
+
+
+
+def upsample(              
+
+    input,
+
+    size=None,
+
+    scale_factor=None,
+
+    mode="nearest",
+
+    align_corners=None,
+
+):
+
+    
+
+    warnings.warn(
+
+        "`nn.functional.upsample` is deprecated. "
+
+        "Use `nn.functional.interpolate` instead.",
+
+        stacklevel=2,
+
+    )
+
+    return interpolate(input, size, scale_factor, mode, align_corners)
+
+
+
+
+
+if upsample.__doc__:
+
+    upsample.__doc__ = upsample.__doc__.format(**reproducibility_notes)
+
+
+
+
+
+def _is_integer(x) -> bool:
+
+    
+
+    if isinstance(x, (int, torch.SymInt)):
+
+        return True
+
+    if np is not None and isinstance(x, np.integer):
+
+        return True
+
+    return isinstance(x, Tensor) and not x.is_floating_point()
+
+
+
+
+
+@_overload
+
+def interpolate(              
+
+    input: Tensor,
+
+    size: Optional[int] = None,
+
+    scale_factor: Optional[list[float]] = None,
+
+    mode: str = "nearest",
+
+    align_corners: Optional[bool] = None,
+
+    recompute_scale_factor: Optional[bool] = None,
+
+    antialias: bool = False,
+
+) -> Tensor:              
+
+    pass
+
+
+
+
+
+@_overload
+
+def interpolate(              
+
+    input: Tensor,
+
+    size: Optional[list[int]] = None,
+
+    scale_factor: Optional[list[float]] = None,
+
+    mode: str = "nearest",
+
+    align_corners: Optional[bool] = None,
+
+    recompute_scale_factor: Optional[bool] = None,
+
+    antialias: bool = False,
+
+) -> Tensor:              
+
+    pass
+
+
+
+
+
+@_overload
+
+def interpolate(              
+
+    input: Tensor,
+
+    size: Optional[int] = None,
+
+    scale_factor: Optional[float] = None,
+
+    mode: str = "nearest",
+
+    align_corners: Optional[bool] = None,
+
+    recompute_scale_factor: Optional[bool] = None,
+
+    antialias: bool = False,
+
+) -> Tensor:              
+
+    pass
+
+
+
+
+
+@_overload
+
+def interpolate(              
+
+    input: Tensor,
+
+    size: Optional[list[int]] = None,
+
+    scale_factor: Optional[float] = None,
+
+    mode: str = "nearest",
+
+    align_corners: Optional[bool] = None,
+
+    recompute_scale_factor: Optional[bool] = None,
+
+    antialias: bool = False,
+
+) -> Tensor:
+
+    pass
+
+
+
+
+
+def interpolate(              
+
+    input: Tensor,
+
+    size: Optional[int] = None,
+
+    scale_factor: Optional[list[float]] = None,
+
+    mode: str = "nearest",
+
+    align_corners: Optional[bool] = None,
+
+    recompute_scale_factor: Optional[bool] = None,
+
+    antialias: bool = False,
+
+) -> Tensor:              
+
+    
+
+    if has_torch_function_unary(input):
+
+        return handle_torch_function(
+
+            interpolate,
+
+            (input,),
+
+            input,
+
+            size=size,
+
+            scale_factor=scale_factor,
+
+            mode=mode,
+
+            align_corners=align_corners,
+
+            recompute_scale_factor=recompute_scale_factor,
+
+            antialias=antialias,
+
+        )
+
+
+
+    if mode in ("nearest", "area", "nearest-exact"):
+
+        if align_corners is not None:
+
+            raise ValueError(
+
+                "align_corners option can only be set with the "
+
+                "interpolating modes: linear | bilinear | bicubic | trilinear"
+
+            )
+
+    else:
+
+        if align_corners is None:
+
+            align_corners = False
+
+
+
+    dim = input.dim() - 2                                 
+
+
+
+                                                                       
+
+                                                                          
+
+                                                                         
+
+                                                    
+
+    if size is not None and scale_factor is not None:
+
+        raise ValueError("only one of size or scale_factor should be defined")
+
+    elif size is not None:
+
+        assert scale_factor is None
+
+        scale_factors = None
+
+        if isinstance(size, (list, tuple)):
+
+            if len(size) != dim:
+
+                raise ValueError(
+
+                    "Input and output must have the same number of spatial dimensions, but got "
+
+                    f"input with spatial dimensions of {list(input.shape[2:])} and output size of {size}. "
+
+                    "Please provide input tensor in (N, C, d1, d2, ...,dK) format and "
+
+                    "output size in (o1, o2, ...,oK) format."
+
+                )
+
+            if not torch.jit.is_scripting():
+
+                if not all(_is_integer(x) for x in size):
+
+                    raise TypeError(
+
+                        "expected size to be one of int or Tuple[int] or Tuple[int, int] or "
+
+                        f"Tuple[int, int, int], but got size with types {[type(x) for x in size]}"
+
+                    )
+
+            output_size = size
+
+        else:
+
+            output_size = [size for _ in range(dim)]
+
+    elif scale_factor is not None:
+
+        assert size is None
+
+        output_size = None
+
+        if isinstance(scale_factor, (list, tuple)):
+
+            if len(scale_factor) != dim:
+
+                raise ValueError(
+
+                    "Input and scale_factor must have the same number of spatial dimensions, but "
+
+                    f"got input with spatial dimensions of {list(input.shape[2:])} and "
+
+                    f"scale_factor of shape {scale_factor}. "
+
+                    "Please provide input tensor in (N, C, d1, d2, ...,dK) format and "
+
+                    "scale_factor in (s1, s2, ...,sK) format."
+
+                )
+
+            scale_factors = scale_factor
+
+        else:
+
+            scale_factors = [scale_factor for _ in range(dim)]
+
+    else:
+
+        raise ValueError("either size or scale_factor should be defined")
+
+
+
+    if (
+
+        recompute_scale_factor is not None
+
+        and recompute_scale_factor
+
+        and size is not None
+
+    ):
+
+        raise ValueError(
+
+            "recompute_scale_factor is not meaningful with an explicit size."
+
+        )
+
+
+
+                                                                            
+
+                                                 
+
+    if mode == "area" and output_size is None:
+
+        recompute_scale_factor = True
+
+
+
+    if recompute_scale_factor is not None and recompute_scale_factor:
+
+                                                                 
+
+                                                                            
+
+        assert scale_factors is not None
+
+        if not torch.jit.is_scripting() and torch._C._get_tracing_state():
+
+                                                                                    
+
+            output_size = [
+
+                (
+
+                    torch.floor(
+
+                        (
+
+                            input.size(i + 2).float()
+
+                            * torch.tensor(scale_factors[i], dtype=torch.float32)
+
+                        ).float()
+
+                    )
+
+                )
+
+                for i in range(dim)
+
+            ]
+
+        elif torch.jit.is_scripting():
+
+            output_size = [
+
+                int(math.floor(float(input.size(i + 2)) * scale_factors[i]))
+
+                for i in range(dim)
+
+            ]
+
+        else:
+
+            output_size = [
+
+                _sym_int(input.size(i + 2) * scale_factors[i]) for i in range(dim)
+
+            ]
+
+        scale_factors = None
+
+
+
+    if antialias and not (mode in ("bilinear", "bicubic") and input.ndim == 4):
+
+        raise ValueError(
+
+            "Anti-alias option is restricted to bilinear and bicubic modes and requires a 4-D tensor as input"
+
+        )
+
+
+
+    if input.dim() == 3 and mode == "nearest":
+
+        return torch._C._nn.upsample_nearest1d(input, output_size, scale_factors)
+
+    if input.dim() == 4 and mode == "nearest":
+
+        return torch._C._nn.upsample_nearest2d(input, output_size, scale_factors)
+
+    if input.dim() == 5 and mode == "nearest":
+
+        return torch._C._nn.upsample_nearest3d(input, output_size, scale_factors)
+
+
+
+    if input.dim() == 3 and mode == "nearest-exact":
+
+        return torch._C._nn._upsample_nearest_exact1d(input, output_size, scale_factors)
+
+    if input.dim() == 4 and mode == "nearest-exact":
+
+        return torch._C._nn._upsample_nearest_exact2d(input, output_size, scale_factors)
+
+    if input.dim() == 5 and mode == "nearest-exact":
+
+        return torch._C._nn._upsample_nearest_exact3d(input, output_size, scale_factors)
+
+
+
+    if input.dim() == 3 and mode == "area":
+
+        assert output_size is not None
+
+        return adaptive_avg_pool1d(input, output_size)
+
+    if input.dim() == 4 and mode == "area":
+
+        assert output_size is not None
+
+        return adaptive_avg_pool2d(input, output_size)
+
+    if input.dim() == 5 and mode == "area":
+
+        assert output_size is not None
+
+        return adaptive_avg_pool3d(input, output_size)
+
+
+
+    if input.dim() == 3 and mode == "linear":
+
+        assert align_corners is not None
+
+        return torch._C._nn.upsample_linear1d(
+
+            input, output_size, align_corners, scale_factors
+
+        )
+
+    if input.dim() == 4 and mode == "bilinear":
+
+        assert align_corners is not None
+
+        if antialias:
+
+            return torch._C._nn._upsample_bilinear2d_aa(
+
+                input, output_size, align_corners, scale_factors
+
+            )
+
+                                                                       
+
+                                               
+
+        if not torch.jit.is_scripting():
+
+            if not input.is_cpu and torch.are_deterministic_algorithms_enabled():
+
+                                                                              
+
+                                                                              
+
+                                                                   
+
+                return importlib.import_module(
+
+                    "torch._decomp.decompositions"
+
+                )._upsample_linear_vec(input, output_size, align_corners, scale_factors)
+
+        return torch._C._nn.upsample_bilinear2d(
+
+            input, output_size, align_corners, scale_factors
+
+        )
+
+    if input.dim() == 5 and mode == "trilinear":
+
+        assert align_corners is not None
+
+                                                                       
+
+                                               
+
+        if not torch.jit.is_scripting():
+
+            if not input.is_cpu and torch.are_deterministic_algorithms_enabled():
+
+                                                                              
+
+                                                                              
+
+                                                                   
+
+                return importlib.import_module(
+
+                    "torch._decomp.decompositions"
+
+                )._upsample_linear_vec(input, output_size, align_corners, scale_factors)
+
+        return torch._C._nn.upsample_trilinear3d(
+
+            input, output_size, align_corners, scale_factors
+
+        )
+
+    if input.dim() == 4 and mode == "bicubic":
+
+        assert align_corners is not None
+
+        if antialias:
+
+            return torch._C._nn._upsample_bicubic2d_aa(
+
+                input, output_size, align_corners, scale_factors
+
+            )
+
+        return torch._C._nn.upsample_bicubic2d(
+
+            input, output_size, align_corners, scale_factors
+
+        )
+
+
+
+    if input.dim() == 3 and mode == "bilinear":
+
+        raise NotImplementedError("Got 3D input, but bilinear mode needs 4D input")
+
+    if input.dim() == 3 and mode == "trilinear":
+
+        raise NotImplementedError("Got 3D input, but trilinear mode needs 5D input")
+
+    if input.dim() == 4 and mode == "linear":
+
+        raise NotImplementedError("Got 4D input, but linear mode needs 3D input")
+
+    if input.dim() == 4 and mode == "trilinear":
+
+        raise NotImplementedError("Got 4D input, but trilinear mode needs 5D input")
+
+    if input.dim() == 5 and mode == "linear":
+
+        raise NotImplementedError("Got 5D input, but linear mode needs 3D input")
+
+    if input.dim() == 5 and mode == "bilinear":
+
+        raise NotImplementedError("Got 5D input, but bilinear mode needs 4D input")
+
+
+
+    raise NotImplementedError(
+
+        "Input Error: Only 3D, 4D and 5D input Tensors supported"
+
+        f" (got {input.dim()}D) for the modes: nearest | linear | bilinear | bicubic | trilinear | area | nearest-exact"
+
+        f" (got {mode})"
+
+    )
+
+
+
+
+
+if interpolate.__doc__:
+
+    interpolate.__doc__ = interpolate.__doc__.format(**reproducibility_notes)
+
+
+
+
+
+@_overload
+
+def upsample_nearest(              
+
+    input: Tensor,
+
+    size: Optional[int] = None,
+
+    scale_factor: Optional[float] = None,
+
+) -> Tensor:
+
+    pass
+
+
+
+
+
+@_overload
+
+def upsample_nearest(              
+
+    input: Tensor,
+
+    size: Optional[list[int]] = None,
+
+    scale_factor: Optional[float] = None,
+
+) -> Tensor:
+
+    pass
+
+
+
+
+
+def upsample_nearest(input, size=None, scale_factor=None):              
+
+    
+
+                                              
+
+    warnings.warn(
+
+        "`nn.functional.upsample_nearest` is deprecated. "
+
+        "Use `nn.functional.interpolate` instead.",
+
+        stacklevel=2,
+
+    )
+
+    return interpolate(input, size, scale_factor, mode="nearest")
+
+
+
+
+
+if upsample_nearest.__doc__:
+
+    upsample_nearest.__doc__ = upsample_nearest.__doc__.format(**reproducibility_notes)
+
+
+
+
+
+@_overload
+
+def upsample_bilinear(              
+
+    input: Tensor,
+
+    size: Optional[int] = None,
+
+    scale_factor: Optional[float] = None,
+
+) -> Tensor:
+
+    pass
+
+
+
+
+
+@_overload
+
+def upsample_bilinear(              
+
+    input: Tensor,
+
+    size: Optional[list[int]] = None,
+
+    scale_factor: Optional[float] = None,
+
+) -> Tensor:
+
+    pass
+
+
+
+
+
+@_overload
+
+def upsample_bilinear(              
+
+    input: Tensor,
+
+    size: Optional[int] = None,
+
+    scale_factor: Optional[list[float]] = None,
+
+) -> Tensor:
+
+    pass
+
+
+
+
+
+@_overload
+
+def upsample_bilinear(              
+
+    input: Tensor,
+
+    size: Optional[list[int]] = None,
+
+    scale_factor: Optional[list[float]] = None,
+
+) -> Tensor:
+
+    pass
+
+
+
+
+
+def upsample_bilinear(input, size=None, scale_factor=None):              
+
+    
+
+                                              
+
+    warnings.warn(
+
+        "`nn.functional.upsample_bilinear` is deprecated. "
+
+        "Use `nn.functional.interpolate` instead.",
+
+        stacklevel=2,
+
+    )
+
+    return interpolate(input, size, scale_factor, mode="bilinear", align_corners=True)
+
+
+
+
+
+if upsample_bilinear.__doc__:
+
+    upsample_bilinear.__doc__ = upsample_bilinear.__doc__.format(
+
+        **reproducibility_notes
+
+    )
+
+
+
+GRID_SAMPLE_INTERPOLATION_MODES = {
+
+    "bilinear": 0,
+
+    "nearest": 1,
+
+    "bicubic": 2,
+
+}
+
+
+
+GRID_SAMPLE_PADDING_MODES = {
+
+    "zeros": 0,
+
+    "border": 1,
+
+    "reflection": 2,
+
+}
+
+
+
+
+
+def grid_sample(
+
+    input: Tensor,
+
+    grid: Tensor,
+
+    mode: str = "bilinear",
+
+    padding_mode: str = "zeros",
+
+    align_corners: Optional[bool] = None,
+
+) -> Tensor:
+
+    
+
+    if has_torch_function_variadic(input, grid):
+
+        return handle_torch_function(
+
+            grid_sample,
+
+            (input, grid),
+
+            input,
+
+            grid,
+
+            mode=mode,
+
+            padding_mode=padding_mode,
+
+            align_corners=align_corners,
+
+        )
+
+    if mode != "bilinear" and mode != "nearest" and mode != "bicubic":
+
+        raise ValueError(
+
+            f"nn.functional.grid_sample(): expected mode to be 'bilinear', 'nearest' or 'bicubic', but got: '{mode}'"
+
+        )
+
+    if (
+
+        padding_mode != "zeros"
+
+        and padding_mode != "border"
+
+        and padding_mode != "reflection"
+
+    ):
+
+        raise ValueError(
+
+            "nn.functional.grid_sample(): expected padding_mode "
+
+            "to be 'zeros', 'border', or 'reflection', "
+
+            f"but got: '{padding_mode}'"
+
+        )
+
+
+
+    if mode == "bilinear":
+
+        mode_enum = 0
+
+    elif mode == "nearest":
+
+        mode_enum = 1
+
+    else:                     
+
+        mode_enum = 2
+
+
+
+    if padding_mode == "zeros":
+
+        padding_mode_enum = 0
+
+    elif padding_mode == "border":
+
+        padding_mode_enum = 1
+
+    else:                                
+
+        padding_mode_enum = 2
+
+
+
+    if align_corners is None:
+
+        warnings.warn(
+
+            "Default grid_sample and affine_grid behavior has changed "
+
+            "to align_corners=False since 1.3.0. Please specify "
+
+            "align_corners=True if the old behavior is desired. "
+
+            "See the documentation of grid_sample for details."
+
+        )
+
+        align_corners = False
+
+
+
+    return torch.grid_sampler(input, grid, mode_enum, padding_mode_enum, align_corners)
+
+
+
+
+
+def affine_grid(
+
+    theta: Tensor,
+
+    size: list[int],
+
+    align_corners: Optional[bool] = None,
+
+) -> Tensor:
+
+    
+
+    if has_torch_function_unary(theta):
+
+        return handle_torch_function(
+
+            affine_grid, (theta,), theta, size, align_corners=align_corners
+
+        )
+
+    if align_corners is None:
+
+        warnings.warn(
+
+            "Default grid_sample and affine_grid behavior has changed "
+
+            "to align_corners=False since 1.3.0. Please specify "
+
+            "align_corners=True if the old behavior is desired. "
+
+            "See the documentation of grid_sample for details."
+
+        )
+
+        align_corners = False
+
+
+
+                                           
+
+    if not theta.is_floating_point():
+
+        raise ValueError(
+
+            f"Expected theta to have floating point type, but got {theta.dtype}"
+
+        )
+
+                                       
+
+    if len(size) == 4:
+
+        if theta.dim() != 3 or theta.shape[-2] != 2 or theta.shape[-1] != 3:
+
+            raise ValueError(
+
+                f"Expected a batch of 2D affine matrices of shape Nx2x3 for size {size}. Got {theta.shape}."
+
+            )
+
+        spatial_size = size[-2:]                           
+
+    elif len(size) == 5:
+
+        if theta.dim() != 3 or theta.shape[-2] != 3 or theta.shape[-1] != 4:
+
+            raise ValueError(
+
+                f"Expected a batch of 3D affine matrices of shape Nx3x4 for size {size}. Got {theta.shape}."
+
+            )
+
+        spatial_size = size[-3:]                           
+
+    else:
+
+        raise NotImplementedError(
+
+            "affine_grid only supports 4D and 5D sizes, "
+
+            "for 2D and 3D affine transforms, respectively. "
+
+            f"Got size {size}."
+
+        )
+
+                          
+
+    if align_corners and min(spatial_size) == 1:
+
+        warnings.warn(
+
+            "Since version 1.3.0, affine_grid behavior has changed "
+
+            "for unit-size grids when align_corners=True. "
+
+            "This is not an intended use case of affine_grid. "
+
+            "See the documentation of affine_grid for details."
+
+        )
+
+    elif min(size) <= 0:
+
+        raise ValueError(f"Expected non-zero, positive output size. Got {size}")
+
+
+
+    return torch.affine_grid_generator(theta, size, align_corners)
+
+
+
+
+
+def pad(
+
+    input: Tensor,
+
+    pad: list[int],
+
+    mode: str = "constant",
+
+    value: Optional[float] = None,
+
+) -> Tensor:
+
+    
+
+    if has_torch_function_unary(input):
+
+        return handle_torch_function(
+
+            torch.nn.functional.pad, (input,), input, pad, mode=mode, value=value
+
+        )
+
+    if not torch.jit.is_scripting():
+
+        if torch.are_deterministic_algorithms_enabled() and (
+
+            input.is_cuda or input.is_xpu
+
+        ):
+
+            if mode == "replicate":
+
+                                                                               
+
+                                                                              
+
+                                                                   
+
+                return importlib.import_module(
+
+                    "torch._decomp.decompositions"
+
+                )._replication_pad(input, pad)
+
+    return torch._C._nn.pad(input, pad, mode, value)
+
+
+
+
+
+                                                               
+
+pad.__module__ = "torch.nn.functional"
+
+
+
+          
+
+
+
+
+
+pairwise_distance = _add_docstr(
+
+    torch.pairwise_distance,
+
+    r"""
+pairwise_distance(x1, x2, p=2.0, eps=1e-6, keepdim=False) -> Tensor
+
+See :class:`torch.nn.PairwiseDistance` for details
+""",
+
+)
+
+
+
+
+
+pdist = _add_docstr(
+
+    torch.pdist,
+
+    r"""
+pdist(input, p=2) -> Tensor
+
+Computes the p-norm distance between every pair of row vectors in the input.
+This is identical to the upper triangular portion, excluding the diagonal, of
+`torch.norm(input[:, None] - input, dim=2, p=p)`. This function will be faster
+if the rows are contiguous.
+
+If input has shape :math:`N \times M` then the output will have shape
+:math:`\frac{1}{2} N (N - 1)`.
+
+This function is equivalent to ``scipy.spatial.distance.pdist(input,
+'minkowski', p=p)`` if :math:`p \in (0, \infty)`. When :math:`p = 0` it is
+equivalent to ``scipy.spatial.distance.pdist(input, 'hamming') * M``.
+When :math:`p = \infty`, the closest scipy function is
+``scipy.spatial.distance.pdist(xn, lambda x, y: np.abs(x - y).max())``.
+
+Args:
+    input: input tensor of shape :math:`N \times M`.
+    p: p value for the p-norm distance to calculate between each vector pair
+        :math:`\in [0, \infty]`.
+""",
+
+)
+
+
+
+
+
+cosine_similarity = _add_docstr(
+
+    torch.cosine_similarity,
+
+    r"""
+cosine_similarity(x1, x2, dim=1, eps=1e-8) -> Tensor
+
+Returns cosine similarity between ``x1`` and ``x2``, computed along dim. ``x1`` and ``x2`` must be broadcastable
+to a common shape. ``dim`` refers to the dimension in this common shape. Dimension ``dim`` of the output is
+squeezed (see :func:`torch.squeeze`), resulting in the
+output tensor having 1 fewer dimension.
+
+.. math ::
+    \text{similarity} = \dfrac{x_1 \cdot x_2}{\max(\Vert x_1 \Vert _2, \epsilon) \cdot \max(\Vert x_2 \Vert _2, \epsilon)}
+
+Supports :ref:`type promotion <type-promotion-doc>`.
+
+Args:
+    x1 (Tensor): First input.
+    x2 (Tensor): Second input.
+    dim (int, optional): Dimension along which cosine similarity is computed. Default: 1
+    eps (float, optional): Small value to avoid division by zero.
+        Default: 1e-8
+
+Example::
+
+    >>> input1 = torch.randn(100, 128)
+    >>> input2 = torch.randn(100, 128)
+    >>> output = F.cosine_similarity(input1, input2)
+    >>> print(output)
+""",
+
+)
+
+
+
+
+
+one_hot = _add_docstr(
+
+    torch._C._nn.one_hot,
+
+    r"""
+one_hot(tensor, num_classes=-1) -> LongTensor
+
+Takes LongTensor with index values of shape ``(*)`` and returns a tensor
+of shape ``(*, num_classes)`` that have zeros everywhere except where the
+index of last dimension matches the corresponding value of the input tensor,
+in which case it will be 1.
+
+See also `One-hot on Wikipedia`_ .
+
+.. _One-hot on Wikipedia:
+    https://en.wikipedia.org/wiki/One-hot
+
+Arguments:
+    tensor (LongTensor): class values of any shape.
+    num_classes (int, optional):  Total number of classes. If set to -1, the number
+        of classes will be inferred as one greater than the largest class
+        value in the input tensor. Default: -1
+
+Returns:
+    LongTensor that has one more dimension with 1 values at the
+    index of last dimension indicated by the input, and 0 everywhere
+    else.
+
+Examples:
+    >>> F.one_hot(torch.arange(0, 5) % 3)
+    tensor([[1, 0, 0],
+            [0, 1, 0],
+            [0, 0, 1],
+            [1, 0, 0],
+            [0, 1, 0]])
+    >>> F.one_hot(torch.arange(0, 5) % 3, num_classes=5)
+    tensor([[1, 0, 0, 0, 0],
+            [0, 1, 0, 0, 0],
+            [0, 0, 1, 0, 0],
+            [1, 0, 0, 0, 0],
+            [0, 1, 0, 0, 0]])
+    >>> F.one_hot(torch.arange(0, 6).view(3,2) % 3)
+    tensor([[[1, 0, 0],
+             [0, 1, 0]],
+            [[0, 0, 1],
+             [1, 0, 0]],
+            [[0, 1, 0],
+             [0, 0, 1]]])
+""",
+
+)
+
+
+
+
+
+def triplet_margin_loss(
+
+    anchor: Tensor,
+
+    positive: Tensor,
+
+    negative: Tensor,
+
+    margin: float = 1.0,
+
+    p: float = 2,
+
+    eps: float = 1e-6,
+
+    swap: bool = False,
+
+    size_average: Optional[bool] = None,
+
+    reduce: Optional[bool] = None,
+
+    reduction: str = "mean",
+
+) -> Tensor:
+
+    
+
+    if has_torch_function_variadic(anchor, positive, negative):
+
+        return handle_torch_function(
+
+            triplet_margin_loss,
+
+            (anchor, positive, negative),
+
+            anchor,
+
+            positive,
+
+            negative,
+
+            margin=margin,
+
+            p=p,
+
+            eps=eps,
+
+            swap=swap,
+
+            size_average=size_average,
+
+            reduce=reduce,
+
+            reduction=reduction,
+
+        )
+
+    if size_average is not None or reduce is not None:
+
+        reduction_enum = _Reduction.legacy_get_enum(size_average, reduce)
+
+    else:
+
+        reduction_enum = _Reduction.get_enum(reduction)
+
+    if margin <= 0:
+
+        raise ValueError(f"margin must be greater than 0, got {margin}")
+
+    return torch.triplet_margin_loss(
+
+        anchor, positive, negative, margin, p, eps, swap, reduction_enum
+
+    )
+
+
+
+
+
+def triplet_margin_with_distance_loss(
+
+    anchor: Tensor,
+
+    positive: Tensor,
+
+    negative: Tensor,
+
+    *,
+
+    distance_function: Optional[Callable[[Tensor, Tensor], Tensor]] = None,
+
+    margin: float = 1.0,
+
+    swap: bool = False,
+
+    reduction: str = "mean",
+
+) -> Tensor:
+
+    
+
+    if torch.jit.is_scripting():
+
+        raise NotImplementedError(
+
+            "F.triplet_margin_with_distance_loss does not support JIT scripting: "
+
+            "functions requiring Callables cannot be scripted."
+
+        )
+
+
+
+    if has_torch_function_variadic(anchor, positive, negative):
+
+        return handle_torch_function(
+
+            triplet_margin_with_distance_loss,
+
+            (anchor, positive, negative),
+
+            anchor,
+
+            positive,
+
+            negative,
+
+            distance_function=distance_function,
+
+            margin=margin,
+
+            swap=swap,
+
+            reduction=reduction,
+
+        )
+
+
+
+                                      
+
+    if reduction not in ("mean", "sum", "none"):
+
+        raise ValueError(f"{reduction} is not a valid value for reduction")
+
+
+
+                              
+
+    if margin <= 0:
+
+        raise ValueError(f"margin must be greater than 0, got {margin}")
+
+
+
+                      
+
+    a_dim = anchor.ndim
+
+    p_dim = positive.ndim
+
+    n_dim = negative.ndim
+
+    if not (a_dim == p_dim and p_dim == n_dim):
+
+        raise RuntimeError(
+
+            f"The anchor, positive, and negative tensors are expected to have "
+
+            f"the same number of dimensions, but got: anchor {a_dim}D, "
+
+            f"positive {p_dim}D, and negative {n_dim}D inputs"
+
+        )
+
+
+
+                    
+
+    if distance_function is None:
+
+        distance_function = torch.pairwise_distance
+
+
+
+    dist_pos = distance_function(anchor, positive)
+
+    dist_neg = distance_function(anchor, negative)
+
+                                                                   
+
+                                                                              
+
+                                                                        
+
+                                                                             
+
+                                     
+
+    if swap:
+
+        dist_swap = distance_function(positive, negative)
+
+        dist_neg = torch.minimum(dist_neg, dist_swap)
+
+    loss = torch.clamp_min(margin + dist_pos - dist_neg, 0)
+
+
+
+                     
+
+    if reduction == "sum":
+
+        return torch.sum(loss)
+
+    elif reduction == "mean":
+
+        return torch.mean(loss)
+
+    else:                       
+
+        return loss
+
+
+
+
+
+def normalize(
+
+    input: Tensor,
+
+    p: float = 2.0,
+
+    dim: int = 1,
+
+    eps: float = 1e-12,
+
+    out: Optional[Tensor] = None,
+
+) -> Tensor:
+
+    
+
+    if has_torch_function_variadic(input, out):
+
+        return handle_torch_function(
+
+            normalize, (input, out), input, p=p, dim=dim, eps=eps, out=out
+
+        )
+
+    if out is None:
+
+        denom = input.norm(p, dim, keepdim=True).clamp_min(eps).expand_as(input)
+
+        return input / denom
+
+    else:
+
+        denom = input.norm(p, dim, keepdim=True).clamp_min_(eps).expand_as(input)
+
+        return torch.div(input, denom, out=out)
+
+
+
+
+
+def assert_int_or_pair(arg: list[int], arg_name: str, message: str) -> None:
+
+    assert isinstance(arg, int) or len(arg) == 2, message.format(arg_name)
+
+
+
+
+
+def unfold(
+
+    input: Tensor,
+
+    kernel_size: BroadcastingList2[int],
+
+    dilation: BroadcastingList2[int] = 1,
+
+    padding: BroadcastingList2[int] = 0,
+
+    stride: BroadcastingList2[int] = 1,
+
+) -> Tensor:
+
+    
+
+    if has_torch_function_unary(input):
+
+        return handle_torch_function(
+
+            unfold,
+
+            (input,),
+
+            input,
+
+            kernel_size,
+
+            dilation=dilation,
+
+            padding=padding,
+
+            stride=stride,
+
+        )
+
+    return torch._C._nn.im2col(
+
+        input, _pair(kernel_size), _pair(dilation), _pair(padding), _pair(stride)
+
+    )
+
+
+
+
+
+def fold(
+
+    input: Tensor,
+
+    output_size: BroadcastingList2[int],
+
+    kernel_size: BroadcastingList2[int],
+
+    dilation: BroadcastingList2[int] = 1,
+
+    padding: BroadcastingList2[int] = 0,
+
+    stride: BroadcastingList2[int] = 1,
+
+) -> Tensor:
+
+    
+
+    if has_torch_function_unary(input):
+
+        return handle_torch_function(
+
+            fold,
+
+            (input,),
+
+            input,
+
+            output_size,
+
+            kernel_size,
+
+            dilation=dilation,
+
+            padding=padding,
+
+            stride=stride,
+
+        )
+
+    return torch._C._nn.col2im(
+
+        input,
+
+        _pair(output_size),
+
+        _pair(kernel_size),
+
+        _pair(dilation),
+
+        _pair(padding),
+
+        _pair(stride),
+
+    )
+
+
+
+
+
+ 
+
+                     
+
+ 
+
+
+
+
+
+def _in_projection_packed(
+
+    q: Tensor,
+
+    k: Tensor,
+
+    v: Tensor,
+
+    w: Tensor,
+
+    b: Optional[Tensor] = None,
+
+) -> list[Tensor]:
+
+    
+
+    E = q.size(-1)
+
+    if k is v:
+
+        if q is k:
+
+                            
+
+            proj = linear(q, w, b)
+
+                                                                                                                       
+
+            proj = (
+
+                proj.unflatten(-1, (3, E))
+
+                .unsqueeze(0)
+
+                .transpose(0, -2)
+
+                .squeeze(-2)
+
+                .contiguous()
+
+            )
+
+            return proj[0], proj[1], proj[2]
+
+        else:
+
+                                       
+
+            w_q, w_kv = w.split([E, E * 2])
+
+            if b is None:
+
+                b_q = b_kv = None
+
+            else:
+
+                b_q, b_kv = b.split([E, E * 2])
+
+            q_proj = linear(q, w_q, b_q)
+
+            kv_proj = linear(k, w_kv, b_kv)
+
+                                                                                                                       
+
+            kv_proj = (
+
+                kv_proj.unflatten(-1, (2, E))
+
+                .unsqueeze(0)
+
+                .transpose(0, -2)
+
+                .squeeze(-2)
+
+                .contiguous()
+
+            )
+
+            return (q_proj, kv_proj[0], kv_proj[1])
+
+    else:
+
+        w_q, w_k, w_v = w.chunk(3)
+
+        if b is None:
+
+            b_q = b_k = b_v = None
+
+        else:
+
+            b_q, b_k, b_v = b.chunk(3)
+
+        return linear(q, w_q, b_q), linear(k, w_k, b_k), linear(v, w_v, b_v)
+
+
+
+
+
+def _in_projection(
+
+    q: Tensor,
+
+    k: Tensor,
+
+    v: Tensor,
+
+    w_q: Tensor,
+
+    w_k: Tensor,
+
+    w_v: Tensor,
+
+    b_q: Optional[Tensor] = None,
+
+    b_k: Optional[Tensor] = None,
+
+    b_v: Optional[Tensor] = None,
+
+) -> tuple[Tensor, Tensor, Tensor]:
+
+    
+
+    Eq, Ek, Ev = q.size(-1), k.size(-1), v.size(-1)
+
+    assert w_q.shape == (
+
+        Eq,
+
+        Eq,
+
+    ), f"expecting query weights shape of {(Eq, Eq)}, but got {w_q.shape}"
+
+    assert w_k.shape == (
+
+        Eq,
+
+        Ek,
+
+    ), f"expecting key weights shape of {(Eq, Ek)}, but got {w_k.shape}"
+
+    assert w_v.shape == (
+
+        Eq,
+
+        Ev,
+
+    ), f"expecting value weights shape of {(Eq, Ev)}, but got {w_v.shape}"
+
+    assert b_q is None or b_q.shape == (Eq,), (
+
+        f"expecting query bias shape of {(Eq,)}, but got {b_q.shape}"
+
+    )
+
+    assert b_k is None or b_k.shape == (Eq,), (
+
+        f"expecting key bias shape of {(Eq,)}, but got {b_k.shape}"
+
+    )
+
+    assert b_v is None or b_v.shape == (Eq,), (
+
+        f"expecting value bias shape of {(Eq,)}, but got {b_v.shape}"
+
+    )
+
+    return linear(q, w_q, b_q), linear(k, w_k, b_k), linear(v, w_v, b_v)
+
+
+
+
+
+scaled_dot_product_attention = _add_docstr(
+
+    torch._C._nn.scaled_dot_product_attention,
+
+    r"""scaled_dot_product_attention(query, key, value, attn_mask=None, dropout_p=0.0,
+        is_causal=False, scale=None, enable_gqa=False) -> Tensor:
+
+    Computes scaled dot product attention on query, key and value tensors, using an optional attention mask if passed,
+    and applying dropout if a probability greater than 0.0 is specified. The optional scale argument can only be
+    specified as a keyword argument.
+
+    .. code-block:: python
+
+        # Efficient implementation equivalent to the following:
+        def scaled_dot_product_attention(query, key, value, attn_mask=None, dropout_p=0.0,
+                is_causal=False, scale=None, enable_gqa=False) -> torch.Tensor:
+            L, S = query.size(-2), key.size(-2)
+            scale_factor = 1 / math.sqrt(query.size(-1)) if scale is None else scale
+            attn_bias = torch.zeros(L, S, dtype=query.dtype, device=query.device)
+            if is_causal:
+                assert attn_mask is None
+                temp_mask = torch.ones(L, S, dtype=torch.bool).tril(diagonal=0)
+                attn_bias.masked_fill_(temp_mask.logical_not(), float("-inf"))
+
+            if attn_mask is not None:
+                if attn_mask.dtype == torch.bool:
+                    attn_bias.masked_fill_(attn_mask.logical_not(), float("-inf"))
+                else:
+                    attn_bias = attn_mask + attn_bias
+
+            if enable_gqa:
+                key = key.repeat_interleave(query.size(-3)//key.size(-3), -3)
+                value = value.repeat_interleave(query.size(-3)//value.size(-3), -3)
+
+            attn_weight = query @ key.transpose(-2, -1) * scale_factor
+            attn_weight += attn_bias
+            attn_weight = torch.softmax(attn_weight, dim=-1)
+            attn_weight = torch.dropout(attn_weight, dropout_p, train=True)
+            return attn_weight @ value
+
+    .. warning::
+        This function is beta and subject to change.
+
+    .. warning::
+        This function always applies dropout according to the specified ``dropout_p`` argument.
+        To disable dropout during evaluation, be sure to pass a value of ``0.0`` when the module
+        that makes the function call is not in training mode.
+
+        For example:
+
+        .. code-block:: python
+
+            class MyModel(nn.Module):
+                def __init__(self, p=0.5):
+                    super().__init__()
+                    self.p = p
+
+                def forward(self, ...):
+                    return F.scaled_dot_product_attention(...,
+                        dropout_p=(self.p if self.training else 0.0))
+
+    Note:
+
+        There are currently three supported implementations of scaled dot product attention:
+
+            - `FlashAttention-2: Faster Attention with Better Parallelism and Work Partitioning`_
+            - `Memory-Efficient Attention`_
+            - A PyTorch implementation defined in C++ matching the above formulation
+
+        The function may call optimized kernels for improved performance when using the CUDA backend.
+        For all other backends, the PyTorch implementation will be used.
+
+        All implementations are enabled by default. Scaled dot product attention attempts to automatically select the
+        most optimal implementation based on the inputs. In order to provide more fine-grained control over what implementation
+        is used, the following functions are provided for enabling and disabling implementations.
+        The context manager is the preferred mechanism:
+
+            - :func:`torch.nn.attention.sdpa_kernel`: A context manager used to enable or disable any of the implementations.
+            - :func:`torch.backends.cuda.enable_flash_sdp`: Globally enables or disables FlashAttention.
+            - :func:`torch.backends.cuda.enable_mem_efficient_sdp`: Globally enables or disables  Memory-Efficient Attention.
+            - :func:`torch.backends.cuda.enable_math_sdp`: Globally enables or disables  the PyTorch C++ implementation.
+
+        Each of the fused kernels has specific input limitations. If the user requires the use of a specific fused implementation,
+        disable the PyTorch C++ implementation using :func:`torch.nn.attention.sdpa_kernel`.
+        In the event that a fused implementation is not available, a warning will be raised with the
+        reasons why the fused implementation cannot run.
+
+        Due to the nature of fusing floating point operations, the output of this function may be different
+        depending on what backend kernel is chosen.
+        The c++ implementation supports torch.float64 and can be used when higher precision is required.
+        For math backend, all intermediates are kept in torch.float if inputs are in torch.half or torch.bfloat16.
+    For more information please see :doc:`/notes/numerical_accuracy`
+
+        Grouped Query Attention (GQA) is an experimental feature. It currently works only for Flash_attention
+        and math kernel on CUDA tensor, and does not support Nested tensor.
+        Constraints for GQA:
+
+            - number_of_heads_query % number_of_heads_key_value == 0 and,
+            - number_of_heads_key == number_of_heads_value
+
+    Note:
+
+        {cudnn_reproducibility_note}
+    """.format(**reproducibility_notes)
+
+    + r"""
+    Args:
+        query (Tensor): Query tensor; shape :math:`(N, ..., Hq, L, E)`.
+        key (Tensor): Key tensor; shape :math:`(N, ..., H, S, E)`.
+        value (Tensor): Value tensor; shape :math:`(N, ..., H, S, Ev)`.
+        attn_mask (optional Tensor): Attention mask; shape must be broadcastable to the shape of attention weights,
+            which is :math:`(N,..., L, S)`. Two types of masks are supported.
+            A boolean mask where a value of True indicates that the element *should* take part in attention.
+            A float mask of the same type as query, key, value that is added to the attention score.
+        dropout_p (float): Dropout probability; if greater than 0.0, dropout is applied
+        is_causal (bool): If set to true, the attention masking is a lower triangular matrix when the mask is a
+            square matrix. The attention masking has the form of the upper left causal bias due to the alignment
+            (see :class:`torch.nn.attention.bias.CausalBias`) when the mask is a non-square matrix.
+            An error is thrown if both attn_mask and is_causal are set.
+        scale (optional float, keyword-only): Scaling factor applied prior to softmax. If None, the default value is set
+            to :math:`\frac{1}{\sqrt{E}}`.
+        enable_gqa (bool): If set to True, Grouped Query Attention (GQA) is enabled, by default it is set to False.
+
+    Returns:
+        output (Tensor): Attention output; shape :math:`(N, ..., Hq, L, Ev)`.
+
+    Shape legend:
+        - :math:`N: \text{Batch size} ... : \text{Any number of other batch dimensions (optional)}`
+        - :math:`S: \text{Source sequence length}`
+        - :math:`L: \text{Target sequence length}`
+        - :math:`E: \text{Embedding dimension of the query and key}`
+        - :math:`Ev: \text{Embedding dimension of the value}`
+        - :math:`Hq: \text{Number of heads of query}`
+        - :math:`H: \text{Number of heads of key and value}`
+
+    Examples:
+
+        >>> # Optionally use the context manager to ensure one of the fused kernels is run
+        >>> query = torch.rand(32, 8, 128, 64, dtype=torch.float16, device="cuda")
+        >>> key = torch.rand(32, 8, 128, 64, dtype=torch.float16, device="cuda")
+        >>> value = torch.rand(32, 8, 128, 64, dtype=torch.float16, device="cuda")
+        >>> with sdpa_kernel(backends=[SDPBackend.FLASH_ATTENTION]):
+        >>>     F.scaled_dot_product_attention(query,key,value)
+
+
+        >>> # Sample for GQA for llama3
+        >>> query = torch.rand(32, 32, 128, 64, dtype=torch.float16, device="cuda")
+        >>> key = torch.rand(32, 8, 128, 64, dtype=torch.float16, device="cuda")
+        >>> value = torch.rand(32, 8, 128, 64, dtype=torch.float16, device="cuda")
+        >>> with sdpa_kernel(backends=[SDPBackend.MATH]):
+        >>>     F.scaled_dot_product_attention(query,key,value,enable_gqa=True)
+
+
+    .. _FlashAttention-2\: Faster Attention with Better Parallelism and Work Partitioning:
+        https://arxiv.org/abs/2307.08691
+    .. _Memory-Efficient Attention:
+        https://github.com/facebookresearch/xformers
+    .. _Grouped-Query Attention:
+        https://arxiv.org/pdf/2305.13245
+    """,
+
+)
+
+
+
+
+
+def _mha_shape_check(
+
+    query: Tensor,
+
+    key: Tensor,
+
+    value: Tensor,
+
+    key_padding_mask: Optional[Tensor],
+
+    attn_mask: Optional[Tensor],
+
+    num_heads: int,
+
+):
+
+                                                                                                
+
+                                                 
+
+                                                                                
+
+
+
+                  
+
+    if query.dim() == 3:
+
+                        
+
+        is_batched = True
+
+        assert key.dim() == 3 and value.dim() == 3, (
+
+            "For batched (3-D) `query`, expected `key` and `value` to be 3-D"
+
+            f" but found {key.dim()}-D and {value.dim()}-D tensors respectively"
+
+        )
+
+        if key_padding_mask is not None:
+
+            assert key_padding_mask.dim() == 2, (
+
+                "For batched (3-D) `query`, expected `key_padding_mask` to be `None` or 2-D"
+
+                f" but found {key_padding_mask.dim()}-D tensor instead"
+
+            )
+
+        if attn_mask is not None:
+
+            assert attn_mask.dim() in (2, 3), (
+
+                "For batched (3-D) `query`, expected `attn_mask` to be `None`, 2-D or 3-D"
+
+                f" but found {attn_mask.dim()}-D tensor instead"
+
+            )
+
+    elif query.dim() == 2:
+
+                          
+
+        is_batched = False
+
+        assert key.dim() == 2 and value.dim() == 2, (
+
+            "For unbatched (2-D) `query`, expected `key` and `value` to be 2-D"
+
+            f" but found {key.dim()}-D and {value.dim()}-D tensors respectively"
+
+        )
+
+
+
+        if key_padding_mask is not None:
+
+            assert key_padding_mask.dim() == 1, (
+
+                "For unbatched (2-D) `query`, expected `key_padding_mask` to be `None` or 1-D"
+
+                f" but found {key_padding_mask.dim()}-D tensor instead"
+
+            )
+
+
+
+        if attn_mask is not None:
+
+            assert attn_mask.dim() in (2, 3), (
+
+                "For unbatched (2-D) `query`, expected `attn_mask` to be `None`, 2-D or 3-D"
+
+                f" but found {attn_mask.dim()}-D tensor instead"
+
+            )
+
+            if attn_mask.dim() == 3:
+
+                expected_shape = (num_heads, query.shape[0], key.shape[0])
+
+                assert attn_mask.shape == expected_shape, (
+
+                    f"Expected `attn_mask` shape to be {expected_shape} but got {attn_mask.shape}"
+
+                )
+
+    else:
+
+        raise AssertionError(
+
+            f"query should be unbatched 2D or batched 3D tensor but received {query.dim()}-D query tensor"
+
+        )
+
+
+
+    return is_batched
+
+
+
+
+
+def _canonical_mask(
+
+    mask: Optional[Tensor],
+
+    mask_name: str,
+
+    other_type: Optional[DType],
+
+    other_name: str,
+
+    target_type: DType,
+
+    check_other: bool = True,
+
+) -> Optional[Tensor]:
+
+    if mask is not None:
+
+        _mask_dtype = mask.dtype
+
+        _mask_is_float = torch.is_floating_point(mask)
+
+        if _mask_dtype != torch.bool and not _mask_is_float:
+
+            raise AssertionError(
+
+                f"only bool and floating types of {mask_name} are supported"
+
+            )
+
+        if check_other and other_type is not None:
+
+            if _mask_dtype != other_type:
+
+                warnings.warn(
+
+                    f"Support for mismatched {mask_name} and {other_name} "
+
+                    "is deprecated. Use same type for both instead."
+
+                )
+
+        if not _mask_is_float:
+
+            mask = torch.zeros_like(mask, dtype=target_type).masked_fill_(
+
+                mask, float("-inf")
+
+            )
+
+    return mask
+
+
+
+
+
+def _none_or_dtype(input: Optional[Tensor]) -> Optional[DType]:
+
+    if input is None:
+
+        return None
+
+    elif isinstance(input, torch.Tensor):
+
+        return input.dtype
+
+    raise RuntimeError("input to _none_or_dtype() must be None or torch.Tensor")
+
+
+
+
+
+def _check_key_padding_mask(
+
+    key_padding_mask: torch.Tensor, src_len: int, bsz: int
+
+) -> None:
+
+    torch._check_with(
+
+        AssertionError,
+
+        key_padding_mask.shape[0] == bsz,
+
+        lambda: f"Expected key_padded_mask.shape[0] to be {bsz}, but got {key_padding_mask.shape[0]}",
+
+    )
+
+    torch._check_with(
+
+        AssertionError,
+
+        key_padding_mask.shape[1] == src_len,
+
+        lambda: f"Expected key_padded_mask.shape[1] to be {src_len}, but got {key_padding_mask.shape[1]}",
+
+    )
+
+
+
+
+
+def multi_head_attention_forward(
+
+    query: Tensor,
+
+    key: Tensor,
+
+    value: Tensor,
+
+    embed_dim_to_check: int,
+
+    num_heads: int,
+
+    in_proj_weight: Optional[Tensor],
+
+    in_proj_bias: Optional[Tensor],
+
+    bias_k: Optional[Tensor],
+
+    bias_v: Optional[Tensor],
+
+    add_zero_attn: bool,
+
+    dropout_p: float,
+
+    out_proj_weight: Tensor,
+
+    out_proj_bias: Optional[Tensor],
+
+    training: bool = True,
+
+    key_padding_mask: Optional[Tensor] = None,
+
+    need_weights: bool = True,
+
+    attn_mask: Optional[Tensor] = None,
+
+    use_separate_proj_weight: bool = False,
+
+    q_proj_weight: Optional[Tensor] = None,
+
+    k_proj_weight: Optional[Tensor] = None,
+
+    v_proj_weight: Optional[Tensor] = None,
+
+    static_k: Optional[Tensor] = None,
+
+    static_v: Optional[Tensor] = None,
+
+    average_attn_weights: bool = True,
+
+    is_causal: bool = False,
+
+) -> tuple[Tensor, Optional[Tensor]]:
+
+    
+
+    tens_ops = (
+
+        query,
+
+        key,
+
+        value,
+
+        in_proj_weight,
+
+        in_proj_bias,
+
+        bias_k,
+
+        bias_v,
+
+        out_proj_weight,
+
+        out_proj_bias,
+
+    )
+
+    if has_torch_function(tens_ops):
+
+        return handle_torch_function(
+
+            multi_head_attention_forward,
+
+            tens_ops,
+
+            query,
+
+            key,
+
+            value,
+
+            embed_dim_to_check,
+
+            num_heads,
+
+            in_proj_weight,
+
+            in_proj_bias,
+
+            bias_k,
+
+            bias_v,
+
+            add_zero_attn,
+
+            dropout_p,
+
+            out_proj_weight,
+
+            out_proj_bias,
+
+            training=training,
+
+            key_padding_mask=key_padding_mask,
+
+            need_weights=need_weights,
+
+            attn_mask=attn_mask,
+
+            is_causal=is_causal,
+
+            use_separate_proj_weight=use_separate_proj_weight,
+
+            q_proj_weight=q_proj_weight,
+
+            k_proj_weight=k_proj_weight,
+
+            v_proj_weight=v_proj_weight,
+
+            static_k=static_k,
+
+            static_v=static_v,
+
+            average_attn_weights=average_attn_weights,
+
+        )
+
+
+
+    is_batched = _mha_shape_check(
+
+        query, key, value, key_padding_mask, attn_mask, num_heads
+
+    )
+
+
+
+                                                                                           
+
+                                                                      
+
+                                                                                      
+
+    if not is_batched:
+
+                                             
+
+        query = query.unsqueeze(1)
+
+        key = key.unsqueeze(1)
+
+        value = value.unsqueeze(1)
+
+        if key_padding_mask is not None:
+
+            key_padding_mask = key_padding_mask.unsqueeze(0)
+
+
+
+                       
+
+    tgt_len, bsz, embed_dim = query.shape
+
+    src_len, _, _ = key.shape
+
+
+
+    key_padding_mask = _canonical_mask(
+
+        mask=key_padding_mask,
+
+        mask_name="key_padding_mask",
+
+        other_type=_none_or_dtype(attn_mask),
+
+        other_name="attn_mask",
+
+        target_type=query.dtype,
+
+    )
+
+
+
+    if is_causal and attn_mask is None:
+
+        raise RuntimeError(
+
+            "Need attn_mask if specifying the is_causal hint. "
+
+            "You may use the Transformer module method "
+
+            "`generate_square_subsequent_mask` to create this mask."
+
+        )
+
+
+
+    if is_causal and key_padding_mask is None and not need_weights:
+
+                                                               
+
+                                                              
+
+                            
+
+        attn_mask = None
+
+    else:
+
+        attn_mask = _canonical_mask(
+
+            mask=attn_mask,
+
+            mask_name="attn_mask",
+
+            other_type=None,
+
+            other_name="",
+
+            target_type=query.dtype,
+
+            check_other=False,
+
+        )
+
+
+
+        if key_padding_mask is not None:
+
+                                                                       
+
+                                                                      
+
+                            
+
+            is_causal = False
+
+
+
+    assert embed_dim == embed_dim_to_check, (
+
+        f"was expecting embedding dimension of {embed_dim_to_check}, but got {embed_dim}"
+
+    )
+
+    if isinstance(embed_dim, torch.Tensor):
+
+                                                    
+
+        head_dim = embed_dim.div(num_heads, rounding_mode="trunc")
+
+    else:
+
+        head_dim = embed_dim // num_heads
+
+    assert head_dim * num_heads == embed_dim, (
+
+        f"embed_dim {embed_dim} not divisible by num_heads {num_heads}"
+
+    )
+
+    if use_separate_proj_weight:
+
+                                                                                                    
+
+        assert key.shape[:2] == value.shape[:2], (
+
+            f"key's sequence and batch dims {key.shape[:2]} do not match value's {value.shape[:2]}"
+
+        )
+
+    else:
+
+        assert key.shape == value.shape, (
+
+            f"key shape {key.shape} does not match value shape {value.shape}"
+
+        )
+
+
+
+     
+
+                           
+
+     
+
+    if not use_separate_proj_weight:
+
+        assert in_proj_weight is not None, (
+
+            "use_separate_proj_weight is False but in_proj_weight is None"
+
+        )
+
+        q, k, v = _in_projection_packed(query, key, value, in_proj_weight, in_proj_bias)
+
+    else:
+
+        assert q_proj_weight is not None, (
+
+            "use_separate_proj_weight is True but q_proj_weight is None"
+
+        )
+
+        assert k_proj_weight is not None, (
+
+            "use_separate_proj_weight is True but k_proj_weight is None"
+
+        )
+
+        assert v_proj_weight is not None, (
+
+            "use_separate_proj_weight is True but v_proj_weight is None"
+
+        )
+
+        if in_proj_bias is None:
+
+            b_q = b_k = b_v = None
+
+        else:
+
+            b_q, b_k, b_v = in_proj_bias.chunk(3)
+
+        q, k, v = _in_projection(
+
+            query,
+
+            key,
+
+            value,
+
+            q_proj_weight,
+
+            k_proj_weight,
+
+            v_proj_weight,
+
+            b_q,
+
+            b_k,
+
+            b_v,
+
+        )
+
+
+
+                         
+
+
+
+    if attn_mask is not None:
+
+                                     
+
+        if attn_mask.dim() == 2:
+
+            correct_2d_size = (tgt_len, src_len)
+
+            if attn_mask.shape != correct_2d_size:
+
+                raise RuntimeError(
+
+                    f"The shape of the 2D attn_mask is {attn_mask.shape}, but should be {correct_2d_size}."
+
+                )
+
+            attn_mask = attn_mask.unsqueeze(0)
+
+        elif attn_mask.dim() == 3:
+
+            correct_3d_size = (bsz * num_heads, tgt_len, src_len)
+
+            if attn_mask.shape != correct_3d_size:
+
+                raise RuntimeError(
+
+                    f"The shape of the 3D attn_mask is {attn_mask.shape}, but should be {correct_3d_size}."
+
+                )
+
+        else:
+
+            raise RuntimeError(
+
+                f"attn_mask's dimension {attn_mask.dim()} is not supported"
+
+            )
+
+
+
+                                                       
+
+    if bias_k is not None and bias_v is not None:
+
+        assert static_k is None, "bias cannot be added to static key."
+
+        assert static_v is None, "bias cannot be added to static value."
+
+        k = torch.cat([k, bias_k.repeat(1, bsz, 1)])
+
+        v = torch.cat([v, bias_v.repeat(1, bsz, 1)])
+
+        if attn_mask is not None:
+
+            attn_mask = pad(attn_mask, (0, 1))
+
+        if key_padding_mask is not None:
+
+            key_padding_mask = pad(key_padding_mask, (0, 1))
+
+    else:
+
+        assert bias_k is None
+
+        assert bias_v is None
+
+
+
+     
+
+                                                                       
+
+     
+
+    q = q.view(tgt_len, bsz * num_heads, head_dim).transpose(0, 1)
+
+    if static_k is None:
+
+        k = k.view(k.shape[0], bsz * num_heads, head_dim).transpose(0, 1)
+
+    else:
+
+                                                                                                      
+
+        assert static_k.size(0) == bsz * num_heads, (
+
+            f"expecting static_k.size(0) of {bsz * num_heads}, but got {static_k.size(0)}"
+
+        )
+
+        assert static_k.size(2) == head_dim, (
+
+            f"expecting static_k.size(2) of {head_dim}, but got {static_k.size(2)}"
+
+        )
+
+        k = static_k
+
+    if static_v is None:
+
+        v = v.view(v.shape[0], bsz * num_heads, head_dim).transpose(0, 1)
+
+    else:
+
+                                                                                                      
+
+        assert static_v.size(0) == bsz * num_heads, (
+
+            f"expecting static_v.size(0) of {bsz * num_heads}, but got {static_v.size(0)}"
+
+        )
+
+        assert static_v.size(2) == head_dim, (
+
+            f"expecting static_v.size(2) of {head_dim}, but got {static_v.size(2)}"
+
+        )
+
+        v = static_v
+
+
+
+                                                          
+
+    if add_zero_attn:
+
+        zero_attn_shape = (bsz * num_heads, 1, head_dim)
+
+        k = torch.cat(
+
+            [k, torch.zeros(zero_attn_shape, dtype=k.dtype, device=k.device)], dim=1
+
+        )
+
+        v = torch.cat(
+
+            [v, torch.zeros(zero_attn_shape, dtype=v.dtype, device=v.device)], dim=1
+
+        )
+
+        if attn_mask is not None:
+
+            attn_mask = pad(attn_mask, (0, 1))
+
+        if key_padding_mask is not None:
+
+            key_padding_mask = pad(key_padding_mask, (0, 1))
+
+
+
+                                                     
+
+    src_len = k.size(1)
+
+
+
+                                           
+
+    if key_padding_mask is not None:
+
+        if not torch.jit.is_scripting() and not torch.jit.is_tracing():
+
+            _check_key_padding_mask(key_padding_mask, src_len, bsz)
+
+
+
+        key_padding_mask = (
+
+            key_padding_mask.view(bsz, 1, 1, src_len)
+
+            .expand(-1, num_heads, -1, -1)
+
+            .reshape(bsz * num_heads, 1, src_len)
+
+        )
+
+        if attn_mask is None:
+
+            attn_mask = key_padding_mask
+
+        else:
+
+            attn_mask = attn_mask + key_padding_mask
+
+
+
+                                
+
+    if not training:
+
+        dropout_p = 0.0
+
+
+
+     
+
+                                                          
+
+     
+
+
+
+    if need_weights:
+
+        _B, _Nt, E = q.shape
+
+        q_scaled = q * math.sqrt(1.0 / float(E))
+
+
+
+        assert not (is_causal and attn_mask is None), (
+
+            "FIXME: is_causal not implemented for need_weights"
+
+        )
+
+
+
+        if attn_mask is not None:
+
+            attn_output_weights = torch.baddbmm(
+
+                attn_mask, q_scaled, k.transpose(-2, -1)
+
+            )
+
+        else:
+
+            attn_output_weights = torch.bmm(q_scaled, k.transpose(-2, -1))
+
+        attn_output_weights = softmax(attn_output_weights, dim=-1)
+
+        if dropout_p > 0.0:
+
+            attn_output_weights = dropout(attn_output_weights, p=dropout_p)
+
+
+
+        attn_output = torch.bmm(attn_output_weights, v)
+
+
+
+        attn_output = (
+
+            attn_output.transpose(0, 1).contiguous().view(tgt_len * bsz, embed_dim)
+
+        )
+
+        attn_output = linear(attn_output, out_proj_weight, out_proj_bias)
+
+        attn_output = attn_output.view(tgt_len, bsz, attn_output.size(1))
+
+
+
+                                                         
+
+        attn_output_weights = attn_output_weights.view(bsz, num_heads, tgt_len, src_len)
+
+        if average_attn_weights:
+
+            attn_output_weights = attn_output_weights.mean(dim=1)
+
+
+
+        if not is_batched:
+
+                                                       
+
+            attn_output = attn_output.squeeze(1)
+
+            attn_output_weights = attn_output_weights.squeeze(0)
+
+        return attn_output, attn_output_weights
+
+    else:
+
+                                                              
+
+                                                                                
+
+                                                                      
+
+        if attn_mask is not None:
+
+            if attn_mask.size(0) == 1 and attn_mask.dim() == 3:
+
+                attn_mask = attn_mask.unsqueeze(0)
+
+            else:
+
+                attn_mask = attn_mask.view(bsz, num_heads, -1, src_len)
+
+
+
+        q = q.view(bsz, num_heads, tgt_len, head_dim)
+
+        k = k.view(bsz, num_heads, src_len, head_dim)
+
+        v = v.view(bsz, num_heads, src_len, head_dim)
+
+
+
+        attn_output = scaled_dot_product_attention(
+
+            q, k, v, attn_mask, dropout_p, is_causal
+
+        )
+
+        attn_output = (
+
+            attn_output.permute(2, 0, 1, 3).contiguous().view(bsz * tgt_len, embed_dim)
+
+        )
+
+
+
+        attn_output = linear(attn_output, out_proj_weight, out_proj_bias)
+
+        attn_output = attn_output.view(tgt_len, bsz, attn_output.size(1))
+
+        if not is_batched:
+
+                                                       
+
+            attn_output = attn_output.squeeze(1)
+
+        return attn_output, None
+

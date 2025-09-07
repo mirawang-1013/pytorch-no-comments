@@ -1,0 +1,38 @@
+                          
+
+import sys
+
+import types
+
+
+
+import torch
+
+
+
+
+
+class _Deterministic(types.ModuleType):
+
+    @property
+
+    def fill_uninitialized_memory(self):
+
+        
+
+        return torch._C._get_deterministic_fill_uninitialized_memory()
+
+
+
+    @fill_uninitialized_memory.setter
+
+    def fill_uninitialized_memory(self, mode):
+
+        return torch._C._set_deterministic_fill_uninitialized_memory(mode)
+
+
+
+
+
+sys.modules[__name__].__class__ = _Deterministic
+

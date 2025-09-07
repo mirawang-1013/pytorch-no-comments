@@ -1,0 +1,600 @@
+                          
+
+import collections
+
+from collections import defaultdict
+
+from typing import Any, Callable, Optional
+
+
+
+import torch
+
+import torch.utils._pytree as pytree
+
+
+
+
+
+aten = torch.ops.aten
+
+
+
+                                                                                                 
+
+                                                      
+
+                                                                                                  
+
+META_TAG = "MODULE_TYPE"
+
+MODULE_TAG = "_MAIN_MODULE"
+
+CONST_MODULE_TAG = "_CONST_MODULE"
+
+
+
+
+
+def replace_node_with_constant(gm, node, constant, name=None):
+
+    g = gm.graph
+
+
+
+    if name:
+
+        qualname = name
+
+    else:
+
+        if not hasattr(gm, "_frozen_param_count"):
+
+            gm._frozen_param_count = 0
+
+        i = gm._frozen_param_count
+
+
+
+        while True:
+
+            qualname = f"_frozen_param{i}"
+
+            if not hasattr(gm, qualname):
+
+                break
+
+            i += 1
+
+
+
+        gm._frozen_param_count = i + 1
+
+
+
+    with g.inserting_before(node):
+
+        new_input_node = g.create_node("get_attr", qualname, (), {})
+
+        node.replace_all_uses_with(new_input_node)
+
+        new_input_node.meta.update(node.meta)
+
+        g.erase_node(node)
+
+
+
+                                                                                           
+
+    gm.register_buffer(qualname, constant)
+
+    setattr(gm, qualname, constant)
+
+
+
+
+
+class ConstantFolder(torch.fx.Interpreter):
+
+    def __init__(
+
+        self,
+
+        gm: torch.fx.GraphModule,
+
+        skip_constructors: bool = False,
+
+    ):
+
+        super().__init__(gm)
+
+        self.node_replacements: dict[torch.fx.Node, Any] = {}
+
+        self.replaced_uses: dict[torch.fx.Node, int] = collections.Counter()
+
+        self.unknown_value = object()
+
+        self.skip_constructors: bool = skip_constructors
+
+
+
+                                                                             
+
+                       
+
+        self.user_to_last_uses = self.node_to_last_non_output_use()
+
+
+
+    def is_impure(self, node: torch.fx.Node) -> bool:
+
+        if (
+
+            node.target == torch.ops.prims.convert_element_type.default
+
+            and node.args[0].op == "get_attr"                            
+
+            and node.args[0].meta["val"].dtype == torch.int8                            
+
+            and node.args[1] == torch.bfloat16
+
+        ):
+
+                                                  
+
+            return True
+
+        if node.target in [
+
+            torch.ops.quantized_decomposed.dequantize_per_channel.default,
+
+            torch.ops.quantized_decomposed.dequantize_per_tensor.default,
+
+            torch.ops.quantized_decomposed.dequantize_per_tensor.tensor,
+
+            torch.ops.pt2e_quant.dequantize_affine,
+
+        ]:
+
+                                                    
+
+                                              
+
+                                                           
+
+            return True
+
+        return False
+
+
+
+    def node_to_last_non_output_use(self):
+
+        last_non_output_use = collections.defaultdict(list)
+
+        seen_uses = set()
+
+        output_node = next(iter(reversed(self.module.graph.nodes)))                                      
+
+
+
+        for node in reversed(self.module.graph.nodes):                                      
+
+            if node.target == "output":
+
+                continue
+
+
+
+            def add_use(inp):
+
+                if inp in seen_uses:
+
+                    return
+
+
+
+                seen_uses.add(inp)
+
+                last_non_output_use[node].append(inp)
+
+
+
+                                                    
+
+            pytree.tree_map_only_(torch.fx.Node, add_use, (node.args, node.kwargs))
+
+
+
+                                                                              
+
+            if len(node.users) == 1 and output_node in node.users:
+
+                last_non_output_use[node].append(node)
+
+
+
+        return last_non_output_use
+
+
+
+    def run_node(self, node):
+
+        if node.target == "output":
+
+                                                                      
+
+                                                                  
+
+            def set_env(arg):
+
+                self.env[arg] = self.unknown_value
+
+
+
+                                                    
+
+            pytree.tree_map_only_(torch.fx.Node, set_env, node.args)
+
+            return super().run_node(node)
+
+
+
+        args, kwargs = self.fetch_args_kwargs_from_env(node)
+
+        flattened_inputs = pytree.arg_tree_leaves(*args, **kwargs)
+
+
+
+                                                                                
+
+                                                                               
+
+                                  
+
+        if any(
+
+            type(self.unknown_value) == type(input_) and self.unknown_value == input_
+
+            for input_ in flattened_inputs
+
+        ):
+
+            return self.unknown_value
+
+
+
+                                     
+
+        if (
+
+            node.op == "call_function"
+
+            and node.target == aten._efficientzerotensor.default
+
+        ):
+
+            return self.unknown_value
+
+
+
+                                                                              
+
+        if (
+
+            node.op == "call_function"
+
+            and node.name == "triton_kernel_wrapper_functional_proxy"
+
+        ):
+
+            return self.unknown_value
+
+
+
+                                                                                   
+
+                                                                                  
+
+                                          
+
+        if (
+
+            self.skip_constructors
+
+            and node.op != "get_attr"
+
+            and not any(isinstance(e, torch.Tensor) for e in flattened_inputs)
+
+        ):
+
+            return self.unknown_value
+
+
+
+                                                                                            
+
+        if (
+
+            isinstance(node.target, torch._ops.OpOverload)
+
+            and torch.Tag.nondeterministic_seeded in node.target.tags
+
+        ):
+
+            return self.unknown_value
+
+
+
+        out = super().run_node(node)
+
+
+
+        if node.op != "get_attr" and isinstance(out, torch.Tensor):
+
+            if out.device.type == "meta":
+
+                return out
+
+
+
+            if not self.insertable_tensor_check(out):
+
+                return out
+
+
+
+            if self.is_impure(node):
+
+                return self.unknown_value
+
+
+
+            self.add_node_replacement(node, out)
+
+
+
+            flattened_node_inps = pytree.arg_tree_leaves(*node.args, **node.kwargs)
+
+
+
+            for n in flattened_node_inps:
+
+                if not isinstance(n, torch.fx.Node):
+
+                    continue
+
+
+
+                self.replaced_uses[n] += 1
+
+
+
+            for to_delete in self.user_to_last_uses.get(node, []):
+
+                if self.replaced_uses[to_delete] == len(to_delete.users):
+
+                    self.node_replacements.pop(to_delete, None)
+
+
+
+        return out
+
+
+
+    def insertable_tensor_check(self, tensor: torch.Tensor) -> bool:
+
+        return True
+
+
+
+    def add_node_replacement(self, node: torch.fx.Node, tensor: torch.Tensor) -> None:
+
+        self.node_replacements[node] = tensor
+
+
+
+    def run(self):                          
+
+        env = {}
+
+        for n in self.module.graph.find_nodes(op="placeholder"):                                      
+
+            env[n] = self.unknown_value
+
+        return super().run(initial_env=env)
+
+
+
+
+
+def constant_fold(
+
+    gm: torch.fx.GraphModule,
+
+    constraint_fn: Optional[Callable[[torch.fx.Node], bool]] = None,
+
+):
+
+    with torch.utils._python_dispatch._disable_current_modes():
+
+        cf = ConstantFolder(gm, skip_constructors=True)
+
+        cf.run()
+
+
+
+        for node, constant in cf.node_replacements.items():
+
+            if constraint_fn is not None and not constraint_fn(node):
+
+                continue
+
+            replace_node_with_constant(gm, node, constant)
+
+
+
+        erased_params = []
+
+                                                                                                  
+
+                                                                                              
+
+
+
+                                                                                                       
+
+                                                                                                     
+
+                                                                                               
+
+                                                                                               
+
+                                                                                               
+
+                                                                                               
+
+                                                                                               
+
+                                                                                               
+
+
+
+        get_attr_node_users = defaultdict(list)
+
+        for node in gm.graph.nodes:
+
+            if node.op == "get_attr":
+
+                get_attr_node_users[node.target].extend(node.users.keys())
+
+        for node in gm.graph.find_nodes(op="get_attr"):
+
+            if node.op == "get_attr" and len(get_attr_node_users[node.target]) == 0:
+
+                if hasattr(gm, node.target):
+
+                    delattr(gm, node.target)
+
+                erased_params.append(node)
+
+        for node in erased_params:
+
+            gm.graph.erase_node(node)
+
+
+
+        gm.graph.eliminate_dead_code()
+
+        gm.graph.lint()
+
+        gm.recompile()
+
+
+
+
+
+def constant_graph_tag(gm: torch.fx.GraphModule) -> None:
+
+    with torch.utils._python_dispatch._disable_current_modes():
+
+        cf = ConstantFolder(gm, skip_constructors=True)
+
+        cf.run()
+
+
+
+        for node in gm.graph.nodes:
+
+            if (
+
+                node.op == "get_attr"
+
+                or node in cf.node_replacements
+
+                or node in cf.replaced_uses
+
+            ):
+
+                node.meta[META_TAG] = CONST_MODULE_TAG
+
+            else:
+
+                node.meta[META_TAG] = MODULE_TAG
+
+
+
+
+
+def run_and_get_constant_graph(gm: torch.fx.GraphModule) -> torch.fx.GraphModule:
+
+    
+
+
+
+    constant_graph_tag(gm)
+
+                                                                              
+
+                                                     
+
+    for node in gm.graph.find_nodes(op="get_attr"):
+
+        used_to_fold = False
+
+        for u in node.users:
+
+            if u.meta[META_TAG] == CONST_MODULE_TAG:
+
+                used_to_fold = True
+
+                break
+
+        if not used_to_fold:
+
+            node.meta[META_TAG] = MODULE_TAG
+
+
+
+    new_graph = torch.fx.Graph()
+
+
+
+    node_remapping: dict[torch.fx.Node, torch.fx.Node] = {}
+
+    output_nodes = []
+
+    for node in gm.graph.nodes:
+
+        if node.meta[META_TAG] == MODULE_TAG:
+
+            continue
+
+
+
+        new_node = new_graph.node_copy(node, lambda x: node_remapping[x])
+
+        node_remapping[node] = new_node
+
+
+
+        for user in node.users:
+
+            if user.meta[META_TAG] == MODULE_TAG:
+
+                output_nodes.append(new_node)
+
+                break
+
+
+
+    new_graph.output(tuple(output_nodes))
+
+    new_graph.lint()
+
+    new_gm = torch.fx.GraphModule(gm, new_graph)
+
+
+
+    return new_gm
+

@@ -1,0 +1,784 @@
+                                   
+
+
+
+import sys
+
+from typing import Optional
+
+
+
+import torch
+
+import torch.nn as nn
+
+import torch.nn.functional as F
+
+from torch import distributed as dist
+
+from torch.distributed.algorithms._comm_hooks import default_hooks
+
+from torch.distributed.distributed_c10d import _get_default_group
+
+from torch.distributed.fsdp import FullyShardedDataParallel as FSDP, MixedPrecision
+
+from torch.distributed.fsdp.fully_sharded_data_parallel import ShardingStrategy
+
+from torch.distributed.fsdp.wrap import ModuleWrapPolicy
+
+from torch.testing._internal.common_distributed import (
+
+    requires_accelerator_dist_backend,
+
+    requires_nccl_version,
+
+    skip_but_pass_in_sandcastle_if,
+
+    skip_if_lt_x_gpu,
+
+)
+
+from torch.testing._internal.common_fsdp import FSDPTest
+
+from torch.testing._internal.common_utils import (
+
+    instantiate_parametrized_tests,
+
+    parametrize,
+
+    run_tests,
+
+)
+
+
+
+
+
+if not dist.is_available():
+
+    print("Distributed not available, skipping tests", file=sys.stderr)
+
+    sys.exit(0)
+
+
+
+device_type = (
+
+    acc.type if (acc := torch.accelerator.current_accelerator(True)) else "cpu"
+
+)
+
+
+
+                                               
+
+BFLOAT16_AVAILABLE = (
+
+    torch.cuda.is_available()
+
+    and (torch.version.cuda is not None or torch.version.hip is not None)
+
+) or torch.xpu.is_available()
+
+
+
+
+
+class Net(nn.Module):
+
+    def __init__(self, has_wrapping, sharding_strategy, mixed_precision=None):
+
+                               
+
+        torch.manual_seed(0)
+
+        torch.get_device_module(device_type).manual_seed(0)
+
+        super().__init__()
+
+
+
+        if has_wrapping:
+
+            self.net = FSDP(
+
+                nn.Sequential(
+
+                    nn.Linear(8, 16),
+
+                    nn.ReLU(),
+
+                    FSDP(
+
+                        nn.Linear(16, 8),
+
+                        device_id=torch.accelerator.current_device_index(),
+
+                        sharding_strategy=sharding_strategy,
+
+                        mixed_precision=mixed_precision,
+
+                    ),
+
+                ),
+
+                device_id=torch.accelerator.current_device_index(),
+
+                sharding_strategy=sharding_strategy,
+
+                mixed_precision=mixed_precision,
+
+            )
+
+        else:
+
+            self.net = nn.Sequential(nn.Linear(8, 16), nn.ReLU(), nn.Linear(16, 8))
+
+
+
+        self.out = nn.Linear(8, 4)
+
+
+
+    def forward(self, x):
+
+        return self.out(F.relu(self.net(x)))
+
+
+
+
+
+class DummyState:
+
+    __slots__ = ["process_group", "noise"]
+
+
+
+    def __init__(self, process_group: dist.ProcessGroup, noise: int):
+
+        self.process_group = process_group
+
+        self.noise = noise
+
+
+
+
+
+class DummyHook:
+
+    def dummy_hook_for_no_shard_fsdp(self, state: DummyState, grad: torch.Tensor):
+
+        
+
+        grad.add_(state.noise)
+
+        dist.all_reduce(grad, group=state.process_group)
+
+
+
+    def custom_reduce_scatter(self, output, input, group=None):
+
+        
+
+
+
+    def dummy_hook_for_sharded_fsdp(
+
+        self, state: DummyState, grad: torch.Tensor, output: torch.Tensor
+
+    ):
+
+        
+
+        grad.add_(state.noise)
+
+        self.custom_reduce_scatter(output, grad, group=state.process_group)
+
+
+
+
+
+class TestCommunicationHooks(FSDPTest):
+
+    @skip_if_lt_x_gpu(2)
+
+    @parametrize(
+
+        "sharding_strategy",
+
+        [
+
+            ShardingStrategy.NO_SHARD,
+
+            ShardingStrategy.FULL_SHARD,
+
+            ShardingStrategy.SHARD_GRAD_OP,
+
+        ],
+
+    )
+
+    def test_default_communication_hook_behavior(
+
+        self, sharding_strategy: Optional[ShardingStrategy]
+
+    ):
+
+        
+
+        out_dim = self.world_size
+
+        net = torch.nn.Linear(1, out_dim, bias=False)
+
+        inpt = torch.tensor([self.rank]).float().to(self.rank)
+
+
+
+        net_default_hook = FSDP(
+
+            net,
+
+            device_id=torch.accelerator.current_device_index(),
+
+            sharding_strategy=sharding_strategy,
+
+        ).to(self.rank)
+
+
+
+                                                     
+
+        for entry in FSDP.fsdp_modules(net_default_hook):
+
+            self.assertEqual(entry._comm_hook, None)
+
+
+
+        for _ in range(4):
+
+                             
+
+            net_default_hook.zero_grad()
+
+            loss = net_default_hook(inpt).sum()
+
+            loss.backward()
+
+
+
+                                                                                
+
+            grad = net_default_hook.params[0].grad
+
+            expected_grad = (
+
+                sum(i for i in range(dist.get_world_size())) / dist.get_world_size()
+
+            )
+
+                                                             
+
+            self.assertEqual(
+
+                grad[0].item(),
+
+                expected_grad,
+
+                msg=f"Expected hook grad of {expected_grad} but got {grad[0].item()}",
+
+            )
+
+
+
+    def _get_submodules(self, fsdp_net):
+
+        return [
+
+            submodule
+
+            for submodule in FSDP.fsdp_modules(fsdp_net)
+
+            if not submodule.check_is_root()
+
+        ]
+
+
+
+    def _init_model(self, core, sharding_strategy, mixed_precision=None):
+
+        device = torch.device(device_type)
+
+        return FSDP(
+
+            core,
+
+            device_id=torch.accelerator.current_device_index(),
+
+            sharding_strategy=sharding_strategy,
+
+            mixed_precision=mixed_precision,
+
+        ).to(device)
+
+
+
+    @skip_if_lt_x_gpu(2)
+
+    @parametrize("has_wrapping", [True, False])
+
+    @parametrize(
+
+        "sharding_strategy",
+
+        [
+
+            ShardingStrategy.NO_SHARD,
+
+            ShardingStrategy.FULL_SHARD,
+
+            ShardingStrategy.SHARD_GRAD_OP,
+
+        ],
+
+    )
+
+    def test_default_communication_hook_initialization(
+
+        self, has_wrapping: bool, sharding_strategy: Optional[ShardingStrategy]
+
+    ):
+
+        
+
+
+
+                            
+
+        fsdp_model_with_hook = self._init_model(
+
+            Net(has_wrapping=has_wrapping, sharding_strategy=sharding_strategy),
+
+            sharding_strategy=sharding_strategy,
+
+        )
+
+
+
+                                                     
+
+        for fsdp_module in FSDP.fsdp_modules(fsdp_model_with_hook):
+
+            self.assertEqual(fsdp_module._comm_hook, None)
+
+
+
+        dummy_state = DummyState(process_group=None, noise=1234)
+
+        dummy_hook = (
+
+            DummyHook.dummy_hook_for_no_shard_fsdp
+
+            if sharding_strategy != ShardingStrategy.NO_SHARD
+
+            else DummyHook.dummy_hook_for_sharded_fsdp
+
+        )
+
+
+
+        fsdp_model_with_hook.register_comm_hook(dummy_state, dummy_hook)
+
+
+
+                                                      
+
+        with self.assertRaisesRegex(
+
+            AssertionError, "^A communication hook is already registered$"
+
+        ):
+
+            fsdp_model_with_hook.register_comm_hook(dummy_state, dummy_hook)
+
+
+
+                                                                                
+
+        for fsdp_module in FSDP.fsdp_modules(fsdp_model_with_hook):
+
+            self.assertEqual(fsdp_module._comm_hook, dummy_hook)
+
+            self.assertEqual(fsdp_module._comm_hook_state, dummy_state)
+
+
+
+    @skip_if_lt_x_gpu(2)
+
+    @parametrize(
+
+        "sharding_strategy",
+
+        [
+
+            ShardingStrategy.NO_SHARD,
+
+            ShardingStrategy.FULL_SHARD,
+
+            ShardingStrategy.SHARD_GRAD_OP,
+
+        ],
+
+    )
+
+    def test_registering_hook_non_root(
+
+        self, sharding_strategy: Optional[ShardingStrategy]
+
+    ):
+
+        
+
+
+
+        fsdp_model_with_hook = self._init_model(
+
+            Net(has_wrapping=True, sharding_strategy=sharding_strategy),
+
+            sharding_strategy=sharding_strategy,
+
+        )
+
+        dummy_state = DummyState(process_group=None, noise=1234)
+
+        dummy_hook = (
+
+            DummyHook.dummy_hook_for_no_shard_fsdp
+
+            if sharding_strategy != ShardingStrategy.NO_SHARD
+
+            else DummyHook.dummy_hook_for_sharded_fsdp
+
+        )
+
+                                                        
+
+        submodules = self._get_submodules(fsdp_model_with_hook)
+
+                                                                                  
+
+        with self.assertRaisesRegex(
+
+            AssertionError,
+
+            "^register_comm_hook can only be called on a root instance.$",
+
+        ):
+
+            submodules[1].register_comm_hook(dummy_state, dummy_hook)
+
+
+
+    @skip_if_lt_x_gpu(2)
+
+    def test_registering_hook_hybrid_strategy(self):
+
+        for sharding_strategy in (
+
+            ShardingStrategy.HYBRID_SHARD,
+
+            ShardingStrategy._HYBRID_SHARD_ZERO2,
+
+        ):
+
+            model = Net(False, None, None).to(device=device_type)
+
+            fsdp_model = FSDP(
+
+                model,
+
+                auto_wrap_policy=ModuleWrapPolicy({nn.Linear}),
+
+                sharding_strategy=sharding_strategy,
+
+            )
+
+            dummy_state = DummyState(process_group=None, noise=1234)
+
+            dummy_hook = DummyHook.dummy_hook_for_sharded_fsdp
+
+            with self.assertRaisesRegex(
+
+                AssertionError,
+
+                "Communication hook is not supported for hybrid strategies",
+
+            ):
+
+                fsdp_model.register_comm_hook(dummy_state, dummy_hook)
+
+
+
+    @skip_if_lt_x_gpu(2)
+
+    @parametrize(
+
+        "sharding_strategy",
+
+        [
+
+            ShardingStrategy.NO_SHARD,
+
+            ShardingStrategy.FULL_SHARD,
+
+            ShardingStrategy.SHARD_GRAD_OP,
+
+        ],
+
+    )
+
+    def test_registering_hook_submodules(
+
+        self, sharding_strategy: Optional[ShardingStrategy]
+
+    ):
+
+        
+
+
+
+        fsdp_model_with_hook = self._init_model(
+
+            Net(has_wrapping=True, sharding_strategy=sharding_strategy),
+
+            sharding_strategy=sharding_strategy,
+
+        )
+
+        dummy_state = DummyState(process_group=None, noise=1234)
+
+        dummy_hook = (
+
+            DummyHook.dummy_hook_for_no_shard_fsdp
+
+            if sharding_strategy != ShardingStrategy.NO_SHARD
+
+            else DummyHook.dummy_hook_for_sharded_fsdp
+
+        )
+
+        submodules = self._get_submodules(fsdp_model_with_hook)
+
+
+
+                                                          
+
+        submodules[1]._comm_hook = dummy_hook
+
+                                                                                                
+
+        with self.assertRaisesRegex(
+
+            AssertionError, "^A communication hook is already registered$"
+
+        ):
+
+            fsdp_model_with_hook.register_comm_hook(dummy_state, dummy_hook)
+
+
+
+    def _check_low_precision_hook(
+
+        self, state, hook, sharding_strategy, dtype, has_wrapping
+
+    ):
+
+                                                      
+
+        torch.manual_seed(0)
+
+        torch.get_device_module(device_type).manual_seed(0)
+
+
+
+        fsdp_with_hook = self._init_model(
+
+            Net(has_wrapping=has_wrapping, sharding_strategy=sharding_strategy),
+
+            sharding_strategy=sharding_strategy,
+
+        )
+
+        fsdp_with_hook.register_comm_hook(state, hook)
+
+
+
+        mp_only_grad = MixedPrecision(reduce_dtype=dtype)
+
+        fsdp_with_mp = self._init_model(
+
+            Net(
+
+                has_wrapping=has_wrapping,
+
+                sharding_strategy=sharding_strategy,
+
+                mixed_precision=mp_only_grad,
+
+            ),
+
+            sharding_strategy=sharding_strategy,
+
+            mixed_precision=mp_only_grad,
+
+        )
+
+
+
+        optim_hook = torch.optim.SGD(fsdp_with_hook.parameters(), lr=0.1)
+
+        optim_mp = torch.optim.SGD(fsdp_with_mp.parameters(), lr=0.1)
+
+
+
+        in_data = torch.rand(16, 8).to(device=device_type)
+
+        fsdp_with_hook.train()
+
+        fsdp_with_mp.train()
+
+        loss_hook = fsdp_with_hook(in_data).sum()
+
+        loss_mp = fsdp_with_mp(in_data).sum()
+
+        loss_hook.backward()
+
+                                                                
+
+        self.assertEqual(fsdp_with_hook.params[0].grad.dtype, state.parameter_type)
+
+        loss_mp.backward()
+
+        optim_hook.step()
+
+        optim_mp.step()
+
+
+
+        dist.barrier()
+
+
+
+        for hook_param, mp_param in zip(
+
+            fsdp_with_hook.parameters(), fsdp_with_mp.parameters()
+
+        ):
+
+            self.assertEqual(hook_param.grad, mp_param.grad)
+
+
+
+    @requires_accelerator_dist_backend(["nccl", "xccl"])
+
+    @skip_if_lt_x_gpu(2)
+
+    @parametrize("has_wrapping", [True, False])
+
+    @parametrize(
+
+        "sharding_strategy",
+
+        [
+
+            ShardingStrategy.NO_SHARD,
+
+            ShardingStrategy.FULL_SHARD,
+
+            ShardingStrategy.SHARD_GRAD_OP,
+
+        ],
+
+    )
+
+    def test_fp16_hook(
+
+        self, has_wrapping: bool, sharding_strategy: Optional[ShardingStrategy]
+
+    ):
+
+        state = default_hooks.LowPrecisionState(process_group=_get_default_group())
+
+        hook = default_hooks.fp16_compress_hook
+
+
+
+        self._check_low_precision_hook(
+
+            state, hook, sharding_strategy, torch.float16, has_wrapping
+
+        )
+
+
+
+    @requires_accelerator_dist_backend(["nccl", "xccl"])
+
+    @requires_nccl_version((2, 10), "Need NCCL 2.10+ for BF16_COMPRESS")
+
+    @skip_but_pass_in_sandcastle_if(
+
+        not BFLOAT16_AVAILABLE,
+
+        "BFloat16 is only supported by CUDA 11+ or XPU",
+
+    )
+
+    @skip_if_lt_x_gpu(2)
+
+    @parametrize("has_wrapping", [True, False])
+
+    @parametrize(
+
+        "sharding_strategy",
+
+        [
+
+            ShardingStrategy.NO_SHARD,
+
+            ShardingStrategy.FULL_SHARD,
+
+            ShardingStrategy.SHARD_GRAD_OP,
+
+        ],
+
+    )
+
+    def test_bf16_hook(
+
+        self, has_wrapping: bool, sharding_strategy: Optional[ShardingStrategy]
+
+    ):
+
+        state = default_hooks.LowPrecisionState(process_group=_get_default_group())
+
+        hook = default_hooks.bf16_compress_hook
+
+
+
+        self._check_low_precision_hook(
+
+            state, hook, sharding_strategy, torch.bfloat16, has_wrapping
+
+        )
+
+
+
+
+
+instantiate_parametrized_tests(TestCommunicationHooks)
+
+
+
+if __name__ == "__main__":
+
+    run_tests()
+

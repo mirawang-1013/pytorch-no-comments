@@ -1,0 +1,242 @@
+import torch
+
+
+
+
+
+def greedy_knapsack(
+
+    memory: list[float], runtimes: list[float], max_memory: float
+
+) -> tuple[float, list[int], list[int]]:
+
+    n = len(runtimes)
+
+    items = list(range(n))
+
+
+
+                                                                            
+
+    items = sorted(items, key=lambda i: runtimes[i] / memory[i], reverse=True)
+
+
+
+    total_memory = 0.0
+
+    total_runtime = 0.0
+
+    items_to_save = []
+
+    items_to_allow_recomputing = []
+
+
+
+    for i in items:
+
+        if total_memory + memory[i] <= max_memory:
+
+            total_memory += memory[i]
+
+            total_runtime += runtimes[i]
+
+            items_to_save.append(i)
+
+        else:
+
+            items_to_allow_recomputing.append(i)
+
+    return total_runtime, items_to_save, items_to_allow_recomputing
+
+
+
+
+
+def ilp_knapsack(
+
+    memory: list[float], runtimes: list[float], max_memory: float
+
+) -> tuple[float, list[int], list[int]]:
+
+    import numpy as np
+
+
+
+    try:
+
+        from scipy.optimize import Bounds, LinearConstraint, milp
+
+    except ImportError:
+
+        raise RuntimeError(
+
+            "To use the ILP for memory budget checkpointing you need to install scipy"
+
+        ) from None
+
+
+
+    np_memory = np.array(memory)
+
+    np_runtimes = np.array(runtimes)
+
+    c = -np_runtimes                          
+
+
+
+    memory_constraint = LinearConstraint(A=np_memory, ub=np.array(max_memory))
+
+    constraints = [memory_constraint]
+
+
+
+    integrality = np.ones_like(c)
+
+    res = milp(
+
+        c=c, constraints=constraints, integrality=integrality, bounds=Bounds(0, 1)
+
+    )
+
+    if not res.success:
+
+        raise RuntimeError("Somehow scipy solving failed")
+
+
+
+    items_to_save = []
+
+    items_to_allow_recomputing = []
+
+    for idx, i in enumerate(res.x):
+
+        if i == 1:
+
+            items_to_save.append(idx)
+
+        else:
+
+            items_to_allow_recomputing.append(idx)
+
+    return -res.fun, items_to_save, items_to_allow_recomputing
+
+
+
+
+
+def dp_knapsack(
+
+    memory: list[float], runtime: list[float], max_memory: float
+
+) -> tuple[float, list[int], list[int]]:
+
+                                                                  
+
+    S = 10000
+
+
+
+                                 
+
+    quantized_memory = torch.tensor(
+
+        [int(round(m * S)) for m in memory], dtype=torch.long, device="cpu"
+
+    )
+
+    runtimes = torch.tensor(runtime, dtype=torch.float32, device="cpu")
+
+
+
+                                                    
+
+    quantized_max_memory = int(round(max_memory * S))
+
+
+
+    n = len(memory)
+
+
+
+                             
+
+                                                                                
+
+                                      
+
+                                                             
+
+    dp = torch.zeros(
+
+        (n + 1, quantized_max_memory + 1), dtype=torch.float32, device="cpu"
+
+    )
+
+
+
+    for i in range(1, n + 1):
+
+        current_memory = quantized_memory[i - 1]
+
+        current_runtime = runtimes[i - 1]
+
+
+
+                               
+
+        dp[i, :] = dp[i - 1, :]
+
+
+
+                                                     
+
+        if current_memory == 0:
+
+            dp[i, :] = dp[i - 1, :] + current_runtime
+
+        else:
+
+            dp[i, current_memory:] = torch.maximum(
+
+                dp[i - 1, current_memory:],
+
+                dp[i - 1, :-current_memory] + current_runtime,
+
+            )
+
+
+
+                                                          
+
+    saved_items = []
+
+    recomputable_items = []
+
+    j: int = quantized_max_memory
+
+    for i in range(n, 0, -1):
+
+        if dp[i][j] != dp[i - 1][j]:
+
+            saved_items.append(i - 1)                                       
+
+            j -= int(quantized_memory[i - 1].item())
+
+        else:
+
+            recomputable_items.append(i - 1)
+
+
+
+    saved_items.reverse()                                             
+
+
+
+                                                                               
+
+    max_runtime = dp[n][quantized_max_memory].item()
+
+
+
+    return max_runtime, saved_items, recomputable_items
+
